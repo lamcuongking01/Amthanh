@@ -1,0 +1,6 @@
+{
+  "name": "Thanh Âm — Phòng Thu Giọng Đọc AI",
+  "description": "Chuyển văn bản thành lời nói kể chuyện tự nhiên với giọng nam nữ Bắc - Nam, tùy chỉnh cảm xúc, tốc độ đọc, xuất file MP3 chất lượng cao, quản lý danh sách phát và gói cước.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

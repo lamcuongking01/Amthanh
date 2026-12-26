@@ -1,0 +1,431 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Helpers
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'lamcuongk11@gmail.com';
+    }
+
+    function isOwner(ownerId) {
+      return isSignedIn() && request.auth.uid == ownerId;
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    // Entity Validation Blueprints
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'uid', 'email', 'displayName', 'plan', 'role',
+          'unlimitedOverride', 'disabled', 'totalConversions',
+          'totalWords', 'dailyCount', 'dailyDate', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'photoURL', 'plan', 'role',
+          'unlimitedOverride', 'disabled', 'totalConversions',
+          'totalWords', 'dailyCount', 'dailyDate', 'balanceVnd', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && isValidId(data.uid)
+        && data.email is string && data.email.size() > 0 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() <= 120
+        && isOptionalString(data, 'photoURL', 500)
+        && data.plan in ['free', 'plus', 'pro', 'unlimited']
+        && data.role in ['user', 'admin']
+        && data.unlimitedOverride is bool
+        && data.disabled is bool
+        && data.totalConversions is number && data.totalConversions >= 0
+        && data.totalWords is number && data.totalWords >= 0
+        && data.dailyCount is number && data.dailyCount >= 0
+        && data.dailyDate is string && data.dailyDate.size() <= 20
+        && (!('balanceVnd' in data) || (data.balanceVnd is number && data.balanceVnd >= 0))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidConversion(data) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'ownerEmail', 'title', 'scriptPreview',
+          'fullTextLength', 'wordCount', 'charCount', 'chunkCount',
+          'voiceId', 'voiceLabel', 'language', 'emotion', 'speed',
+          'bitrate', 'durationSec', 'fileSizeBytes', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'ownerEmail', 'title', 'scriptPreview',
+          'fullTextLength', 'wordCount', 'charCount', 'chunkCount',
+          'voiceId', 'voiceLabel', 'language', 'emotion', 'speed',
+          'bitrate', 'durationSec', 'fileSizeBytes', 'isEncrypted', 'codeHash', 'createdAt'
+        ])
+        && data.id is string && isValidId(data.id)
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.ownerEmail is string && data.ownerEmail.size() <= 254
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 200
+        && data.scriptPreview is string && data.scriptPreview.size() <= 4000
+        && data.fullTextLength is number && data.fullTextLength >= 0
+        && data.wordCount is number && data.wordCount >= 0
+        && data.charCount is number && data.charCount >= 0
+        && data.chunkCount is number && data.chunkCount >= 1
+        && data.voiceId is string && data.voiceId.size() <= 64
+        && data.voiceLabel is string && data.voiceLabel.size() <= 120
+        && data.language is string && data.language.size() <= 20
+        && data.emotion is string && data.emotion.size() <= 40
+        && data.speed is number && data.speed >= 0.5 && data.speed <= 2.5
+        && data.bitrate is number && data.bitrate >= 64 && data.bitrate <= 320
+        && data.durationSec is number && data.durationSec >= 0
+        && data.fileSizeBytes is number && data.fileSizeBytes >= 0
+        && (!('isEncrypted' in data) || data.isEncrypted is bool)
+        && isOptionalString(data, 'codeHash', 128)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidScriptChunk(data) {
+      return data.keys().hasAll(['ownerId', 'index', 'text'])
+        && data.keys().hasOnly(['ownerId', 'index', 'text'])
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.index is number && data.index >= 0
+        && data.text is string && data.text.size() <= 90000;
+    }
+
+    function isValidPlaylist(data) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'name', 'description', 'coverKey',
+          'trackCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'name', 'description', 'coverKey',
+          'trackCount', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && isValidId(data.id)
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 120
+        && data.description is string && data.description.size() <= 500
+        && data.coverKey in ['night', 'mic', 'tea', 'slate']
+        && data.trackCount is number && data.trackCount >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlaylistTrack(data) {
+      return data.keys().hasAll([
+          'ownerId', 'conversionId', 'title', 'voiceLabel',
+          'emotion', 'durationSec', 'wordCount', 'order', 'addedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'conversionId', 'title', 'voiceLabel',
+          'emotion', 'durationSec', 'wordCount', 'order', 'addedAt'
+        ])
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.conversionId is string && isValidId(data.conversionId)
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 200
+        && data.voiceLabel is string && data.voiceLabel.size() <= 120
+        && data.emotion is string && data.emotion.size() <= 40
+        && data.durationSec is number && data.durationSec >= 0
+        && data.wordCount is number && data.wordCount >= 0
+        && data.order is number && data.order >= 0
+        && data.addedAt is timestamp;
+    }
+
+    function isValidPlanConfig(data) {
+      return data.keys().hasAll([
+          'id', 'name', 'tagline', 'priceVnd', 'billingPeriod',
+          'dailyLimit', 'maxWordsPerJob', 'maxBitrate',
+          'unlimitedPlaylists', 'features', 'sortOrder', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'tagline', 'priceVnd', 'billingPeriod',
+          'dailyLimit', 'maxWordsPerJob', 'maxBitrate',
+          'unlimitedPlaylists', 'features', 'sortOrder', 'updatedAt'
+        ])
+        && data.id is string && isValidId(data.id)
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 100
+        && data.tagline is string && data.tagline.size() <= 200
+        && data.priceVnd is number && data.priceVnd >= 0
+        && data.billingPeriod is string && data.billingPeriod.size() <= 40
+        && data.dailyLimit is number && data.dailyLimit >= -1
+        && data.maxWordsPerJob is number && data.maxWordsPerJob >= -1
+        && data.maxBitrate is number && data.maxBitrate >= 64 && data.maxBitrate <= 320
+        && data.unlimitedPlaylists is bool
+        && data.features is list && data.features.size() <= 10
+        && (data.features.size() == 0 || data.features[0] is string)
+        && data.sortOrder is number
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPaymentSettings(data) {
+      return data.keys().hasAll([
+          'bankName', 'accountNumber', 'accountHolder', 'instructions', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'bankName', 'accountNumber', 'accountHolder', 'instructions', 'supportZalo', 'updatedAt'
+        ])
+        && data.bankName is string && data.bankName.size() > 0 && data.bankName.size() <= 120
+        && data.accountNumber is string && data.accountNumber.size() > 0 && data.accountNumber.size() <= 64
+        && data.accountHolder is string && data.accountHolder.size() > 0 && data.accountHolder.size() <= 120
+        && data.instructions is string && data.instructions.size() <= 500
+        && isOptionalString(data, 'supportZalo', 32)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+          'id', 'orderCode', 'userId', 'userEmail', 'userName',
+          'planId', 'planName', 'amountVnd', 'status', 'note',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'orderCode', 'userId', 'userEmail', 'userName',
+          'orderType', 'paymentMethod', 'cardProvider', 'cardSerial', 'cardCode',
+          'planId', 'planName', 'amountVnd', 'status', 'note',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id is string && isValidId(data.id)
+        && data.orderCode is string && data.orderCode.size() > 0 && data.orderCode.size() <= 40
+        && data.userId is string && isValidId(data.userId)
+        && data.userEmail is string && data.userEmail.size() <= 254
+        && data.userName is string && data.userName.size() <= 120
+        && (!('orderType' in data) || data.orderType in ['plan', 'topup'])
+        && (!('paymentMethod' in data) || data.paymentMethod in ['bank', 'card'])
+        && isOptionalString(data, 'cardProvider', 40)
+        && isOptionalString(data, 'cardSerial', 40)
+        && isOptionalString(data, 'cardCode', 40)
+        && data.planId in ['plus', 'pro', 'unlimited', 'topup']
+        && data.planName is string && data.planName.size() <= 100
+        && data.amountVnd is number && data.amountVnd >= 0
+        && data.status in ['pending', 'approved', 'rejected']
+        && data.note is string && data.note.size() <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // /users/{userId}
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && isValidUserProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().email == request.auth.token.email
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().role == 'admin' && incoming().plan == 'unlimited' && incoming().unlimitedOverride == true && incoming().disabled == false)
+          || (!isAdmin() && incoming().role == 'user' && incoming().plan == 'free' && incoming().unlimitedOverride == false && incoming().disabled == false)
+        );
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'photoURL', 'totalConversions', 'totalWords',
+              'dailyCount', 'dailyDate', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // /conversions/{conversionId}
+    match /conversions/{conversionId} {
+      allow get: if isValidId(conversionId) && (isOwner(existing().ownerId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(conversionId)
+        && isValidConversion(incoming())
+        && incoming().id == conversionId
+        && incoming().ownerId == request.auth.uid
+        && incoming().ownerEmail == request.auth.token.email
+        && incoming().createdAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(conversionId)
+        && isValidConversion(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().ownerEmail == existing().ownerEmail
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin()
+          || (
+            isOwner(existing().ownerId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title'])
+          )
+        );
+      allow delete: if isValidId(conversionId) && (isOwner(existing().ownerId) || isAdmin());
+
+      match /chunks/{chunkId} {
+        allow get: if isValidId(conversionId) && isValidId(chunkId)
+          && (
+            isAdmin()
+            || (isSignedIn() && get(/databases/$(database)/documents/conversions/$(conversionId)).data.ownerId == request.auth.uid)
+          );
+        allow list: if isSignedIn()
+          && (
+            resource.data.ownerId == request.auth.uid
+            || isAdmin()
+          );
+        allow create: if isVerifiedUser()
+          && isValidId(conversionId)
+          && isValidId(chunkId)
+          && isValidScriptChunk(incoming())
+          && incoming().ownerId == request.auth.uid
+          && exists(/databases/$(database)/documents/conversions/$(conversionId))
+          && get(/databases/$(database)/documents/conversions/$(conversionId)).data.ownerId == request.auth.uid;
+        allow update: if isVerifiedUser()
+          && isValidId(conversionId)
+          && isValidId(chunkId)
+          && isValidScriptChunk(incoming())
+          && incoming().ownerId == existing().ownerId
+          && (isAdmin() || isOwner(existing().ownerId))
+          && incoming().diff(existing()).affectedKeys().hasOnly(['text', 'index']);
+        allow delete: if isValidId(conversionId) && isValidId(chunkId)
+          && (isOwner(existing().ownerId) || isAdmin());
+      }
+    }
+
+    // /playlists/{playlistId}
+    match /playlists/{playlistId} {
+      allow get: if isValidId(playlistId) && (isOwner(existing().ownerId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(playlistId)
+        && isValidPlaylist(incoming())
+        && incoming().id == playlistId
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(playlistId)
+        && isValidPlaylist(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isOwner(existing().ownerId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'coverKey', 'trackCount', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(playlistId) && (isOwner(existing().ownerId) || isAdmin());
+
+      match /tracks/{trackId} {
+        allow get: if isValidId(playlistId) && isValidId(trackId)
+          && (
+            isAdmin()
+            || (isSignedIn() && get(/databases/$(database)/documents/playlists/$(playlistId)).data.ownerId == request.auth.uid)
+          );
+        allow list: if isSignedIn()
+          && (
+            resource.data.ownerId == request.auth.uid
+            || isAdmin()
+          );
+        allow create: if isVerifiedUser()
+          && isValidId(playlistId)
+          && isValidId(trackId)
+          && isValidPlaylistTrack(incoming())
+          && incoming().ownerId == request.auth.uid
+          && incoming().addedAt == request.time
+          && exists(/databases/$(database)/documents/playlists/$(playlistId))
+          && get(/databases/$(database)/documents/playlists/$(playlistId)).data.ownerId == request.auth.uid;
+        allow update: if isVerifiedUser()
+          && isValidId(playlistId)
+          && isValidId(trackId)
+          && isValidPlaylistTrack(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().conversionId == existing().conversionId
+          && incoming().addedAt == existing().addedAt
+          && (isAdmin() || isOwner(existing().ownerId))
+          && incoming().diff(existing()).affectedKeys().hasOnly(['order', 'title']);
+        allow delete: if isValidId(playlistId) && isValidId(trackId)
+          && (isOwner(existing().ownerId) || isAdmin());
+      }
+    }
+
+    // /plans/{planId} — public read, admin write
+    match /plans/{planId} {
+      allow get: if isValidId(planId);
+      allow list: if isSignedIn();
+      allow create, update: if isAdmin()
+        && isValidId(planId)
+        && isValidPlanConfig(incoming())
+        && incoming().id == planId
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(planId);
+    }
+
+    // /settings/{settingId} — bank/payment config read by signed-in users, admin write
+    match /settings/{settingId} {
+      allow get: if isSignedIn() && isValidId(settingId);
+      allow list: if isAdmin();
+      allow create, update: if isAdmin()
+        && isValidId(settingId)
+        && isValidPaymentSettings(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(settingId);
+    }
+
+    // /orders/{orderId}
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && (isOwner(existing().userId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(orderId)
+        && isValidOrder(incoming())
+        && incoming().id == orderId
+        && incoming().userId == request.auth.uid
+        && incoming().userEmail == request.auth.token.email
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(orderId)
+        && isValidOrder(incoming())
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          existing().status == 'pending'
+          || isAdmin()
+        )
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'note', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(orderId);
+    }
+  }
+}

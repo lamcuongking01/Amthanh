@@ -1,0 +1,270 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User account profile, plan tier, usage counters, and admin access control.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 254 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "plan": { "type": "string", "enum": ["free", "plus", "pro", "unlimited"] },
+        "role": { "type": "string", "enum": ["user", "admin"] },
+        "unlimitedOverride": { "type": "boolean" },
+        "disabled": { "type": "boolean" },
+        "totalConversions": { "type": "number" },
+        "totalWords": { "type": "number" },
+        "dailyCount": { "type": "number" },
+        "dailyDate": { "type": "string", "maxLength": 20 },
+        "balanceVnd": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "plan",
+        "role",
+        "unlimitedOverride",
+        "disabled",
+        "totalConversions",
+        "totalWords",
+        "dailyCount",
+        "dailyDate",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Conversion": {
+      "title": "Conversion",
+      "description": "Metadata record of a text-to-speech audio conversion. Audio binary is stored locally in IndexedDB.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerEmail": { "type": "string", "maxLength": 254 },
+        "title": { "type": "string", "maxLength": 200 },
+        "scriptPreview": { "type": "string", "maxLength": 4000 },
+        "fullTextLength": { "type": "number" },
+        "wordCount": { "type": "number" },
+        "charCount": { "type": "number" },
+        "chunkCount": { "type": "number" },
+        "voiceId": { "type": "string", "maxLength": 64 },
+        "voiceLabel": { "type": "string", "maxLength": 120 },
+        "language": { "type": "string", "maxLength": 20 },
+        "emotion": { "type": "string", "maxLength": 40 },
+        "speed": { "type": "number" },
+        "bitrate": { "type": "number" },
+        "durationSec": { "type": "number" },
+        "fileSizeBytes": { "type": "number" },
+        "isEncrypted": { "type": "boolean" },
+        "codeHash": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "ownerEmail",
+        "title",
+        "scriptPreview",
+        "fullTextLength",
+        "wordCount",
+        "charCount",
+        "chunkCount",
+        "voiceId",
+        "voiceLabel",
+        "language",
+        "emotion",
+        "speed",
+        "bitrate",
+        "durationSec",
+        "fileSizeBytes",
+        "createdAt"
+      ]
+    },
+    "ScriptChunk": {
+      "title": "ScriptChunk",
+      "description": "Individual text segment of a long story conversion so unlimited stories stay under Firestore document size limits.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "index": { "type": "number" },
+        "text": { "type": "string", "maxLength": 90000 }
+      },
+      "required": ["ownerId", "index", "text"]
+    },
+    "Playlist": {
+      "title": "Playlist",
+      "description": "User-created favorite audio playlist.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 500 },
+        "coverKey": { "type": "string", "enum": ["night", "mic", "tea", "slate"] },
+        "trackCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "name",
+        "description",
+        "coverKey",
+        "trackCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PlaylistTrack": {
+      "title": "PlaylistTrack",
+      "description": "Track reference inside a favorite playlist subcollection.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "conversionId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 200 },
+        "voiceLabel": { "type": "string", "maxLength": 120 },
+        "emotion": { "type": "string", "maxLength": 40 },
+        "durationSec": { "type": "number" },
+        "wordCount": { "type": "number" },
+        "order": { "type": "number" },
+        "addedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "conversionId",
+        "title",
+        "voiceLabel",
+        "emotion",
+        "durationSec",
+        "wordCount",
+        "order",
+        "addedAt"
+      ]
+    },
+    "PlanConfig": {
+      "title": "PlanConfig",
+      "description": "Subscription plan configuration managed by admins.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 100 },
+        "tagline": { "type": "string", "maxLength": 200 },
+        "priceVnd": { "type": "number" },
+        "billingPeriod": { "type": "string", "maxLength": 40 },
+        "dailyLimit": { "type": "number" },
+        "maxWordsPerJob": { "type": "number" },
+        "maxBitrate": { "type": "number" },
+        "unlimitedPlaylists": { "type": "boolean" },
+        "features": { "type": "array" },
+        "sortOrder": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "name",
+        "tagline",
+        "priceVnd",
+        "billingPeriod",
+        "dailyLimit",
+        "maxWordsPerJob",
+        "maxBitrate",
+        "unlimitedPlaylists",
+        "features",
+        "sortOrder",
+        "updatedAt"
+      ]
+    },
+    "PaymentSettings": {
+      "title": "PaymentSettings",
+      "description": "Bank transfer and Zalo support information shown during checkout and top-up.",
+      "type": "object",
+      "properties": {
+        "bankName": { "type": "string", "maxLength": 120 },
+        "accountNumber": { "type": "string", "maxLength": 64 },
+        "accountHolder": { "type": "string", "maxLength": 120 },
+        "instructions": { "type": "string", "maxLength": 500 },
+        "supportZalo": { "type": "string", "maxLength": 32 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["bankName", "accountNumber", "accountHolder", "instructions", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "User subscription package purchase or wallet top-up request (bank transfer or prepaid scratch card) awaiting admin confirmation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderCode": { "type": "string", "maxLength": 40 },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userEmail": { "type": "string", "maxLength": 254 },
+        "userName": { "type": "string", "maxLength": 120 },
+        "orderType": { "type": "string", "enum": ["plan", "topup"] },
+        "paymentMethod": { "type": "string", "enum": ["bank", "card"] },
+        "cardProvider": { "type": "string", "maxLength": 40 },
+        "cardSerial": { "type": "string", "maxLength": 40 },
+        "cardCode": { "type": "string", "maxLength": 40 },
+        "planId": { "type": "string", "enum": ["plus", "pro", "unlimited", "topup"] },
+        "planName": { "type": "string", "maxLength": 100 },
+        "amountVnd": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "note": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "orderCode",
+        "userId",
+        "userEmail",
+        "userName",
+        "planId",
+        "planName",
+        "amountVnd",
+        "status",
+        "note",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profiles and subscription states."
+    },
+    "/conversions/{conversionId}": {
+      "schema": { "$ref": "#/entities/Conversion" },
+      "description": "Audio conversion history records."
+    },
+    "/conversions/{conversionId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/ScriptChunk" },
+      "description": "Chunked full text for long or unlimited storytelling scripts."
+    },
+    "/playlists/{playlistId}": {
+      "schema": { "$ref": "#/entities/Playlist" },
+      "description": "User favorite audio playlists."
+    },
+    "/playlists/{playlistId}/tracks/{trackId}": {
+      "schema": { "$ref": "#/entities/PlaylistTrack" },
+      "description": "Tracks saved inside a playlist."
+    },
+    "/plans/{planId}": {
+      "schema": { "$ref": "#/entities/PlanConfig" },
+      "description": "Available subscription plans configured by admins."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/PaymentSettings" },
+      "description": "Global payment and checkout configuration."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Subscription purchase requests pending admin approval."
+    }
+  }
+}

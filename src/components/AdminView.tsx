@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Save,
@@ -8,16 +8,18 @@ import {
 } from 'lucide-react';
 import {
   collection,
-  deleteDoc,
   doc,
   getDocs,
   increment,
   limit,
+  orderBy,
   query,
   serverTimestamp,
-  setDoc,
+  startAfter,
   updateDoc,
   writeBatch,
+  type DocumentData,
+  type QueryDocumentSnapshot,
 } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
@@ -42,13 +44,25 @@ interface AdminViewProps {
 
 type AdminSection = 'overview' | 'users' | 'orders' | 'config' | 'history';
 
+const ADMIN_PAGE_SIZE = 25;
+
 export const AdminView: React.FC<AdminViewProps> = ({ onNotify }) => {
   const { isAdmin, plans, paymentSettings, refreshCatalog } = useAuth();
   const [section, setSection] = useState<AdminSection>('overview');
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [allConversions, setAllConversions] = useState<ConversionRecord[]>([]);
+  const [conversionsLoaded, setConversionsLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
+
+  const [hasMoreUsers, setHasMoreUsers] = useState(false);
+  const [hasMoreOrders, setHasMoreOrders] = useState(false);
+  const [hasMoreConvs, setHasMoreConvs] = useState(false);
+  const [loadingMore, setLoadingMore] = useState<'users' | 'orders' | 'convs' | null>(null);
+
+  const userCursorRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const orderCursorRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const convCursorRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
 
   const [userSearch, setUserSearch] = useState('');
   const [orderFilter, setOrderFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
@@ -61,27 +75,17 @@ export const AdminView: React.FC<AdminViewProps> = ({ onNotify }) => {
     if (!isAdmin) return;
     setLoading(true);
     try {
-      const [userSnap, orderSnap, convSnap] = await Promise.all([
-        getDocs(query(collection(db, 'users'), limit(200))),
-        getDocs(query(collection(db, 'orders'), limit(200))),
-        getDocs(query(collection(db, 'conversions'), limit(150))),
+      const [userSnap, orderSnap] = await Promise.all([
+        getDocs(query(collection(db, 'users'), orderBy('createdAt', 'desc'), limit(ADMIN_PAGE_SIZE))),
+        getDocs(query(collection(db, 'orders'), orderBy('createdAt', 'desc'), limit(ADMIN_PAGE_SIZE))),
       ]);
 
-      setUsers(
-        userSnap.docs
-          .map((d) => d.data() as UserProfile)
-          .sort((a, b) => (b.createdAt?.toMillis() || 0) - (a.createdAt?.toMillis() || 0))
-      );
-      setOrders(
-        orderSnap.docs
-          .map((d) => ({ ...(d.data() as Omit<OrderRecord, 'id'>), id: d.id }))
-          .sort((a, b) => (b.createdAt?.toMillis() || 0) - (a.createdAt?.toMillis() || 0))
-      );
-      setAllConversions(
-        convSnap.docs
-          .map((d) => ({ ...(d.data() as Omit<ConversionRecord, 'id'>), id: d.id }))
-          .sort((a, b) => (b.createdAt?.toMillis() || 0) - (a.createdAt?.toMillis() || 0))
-      );
+      userCursorRef.current = userSnap.docs[userSnap.docs.length - 1] || null;
+      orderCursorRef.current = orderSnap.docs[orderSnap.docs.length - 1] || null;
+      setHasMoreUsers(userSnap.docs.length === ADMIN_PAGE_SIZE);
+      setHasMoreOrders(orderSnap.docs.length === ADMIN_PAGE_SIZE);
+      setUsers(userSnap.docs.map((d) => d.data() as UserProfile));
+      setOrders(orderSnap.docs.map((d) => ({ ...(d.data() as Omit<OrderRecord, 'id'>), id: d.id })));
     } catch (err) {
       handleFirestoreError(err, OperationType.LIST, 'admin_dashboard');
     } finally {
@@ -89,9 +93,88 @@ export const AdminView: React.FC<AdminViewProps> = ({ onNotify }) => {
     }
   }, [isAdmin]);
 
+  const loadConversionsPage = useCallback(async (reset = false) => {
+    if (!isAdmin) return;
+    if (!reset && (!convCursorRef.current || loadingMore === 'convs')) return;
+    if (!reset) setLoadingMore('convs');
+    try {
+      const q = reset
+        ? query(collection(db, 'conversions'), orderBy('createdAt', 'desc'), limit(ADMIN_PAGE_SIZE))
+        : query(
+            collection(db, 'conversions'),
+            orderBy('createdAt', 'desc'),
+            startAfter(convCursorRef.current!),
+            limit(ADMIN_PAGE_SIZE)
+          );
+      const snap = await getDocs(q);
+      const items = snap.docs.map((d) => ({ ...(d.data() as Omit<ConversionRecord, 'id'>), id: d.id }));
+      convCursorRef.current = snap.docs[snap.docs.length - 1] || null;
+      setHasMoreConvs(snap.docs.length === ADMIN_PAGE_SIZE);
+      setAllConversions((prev) => (reset ? items : [...prev, ...items]));
+      setConversionsLoaded(true);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, 'admin_conversions');
+    } finally {
+      if (!reset) setLoadingMore(null);
+    }
+  }, [isAdmin, loadingMore]);
+
+  const loadMoreUsers = async () => {
+    if (!isAdmin || !userCursorRef.current || loadingMore === 'users') return;
+    setLoadingMore('users');
+    try {
+      const snap = await getDocs(
+        query(
+          collection(db, 'users'),
+          orderBy('createdAt', 'desc'),
+          startAfter(userCursorRef.current),
+          limit(ADMIN_PAGE_SIZE)
+        )
+      );
+      userCursorRef.current = snap.docs[snap.docs.length - 1] || null;
+      setHasMoreUsers(snap.docs.length === ADMIN_PAGE_SIZE);
+      setUsers((prev) => [...prev, ...snap.docs.map((d) => d.data() as UserProfile)]);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, 'admin_users');
+    } finally {
+      setLoadingMore(null);
+    }
+  };
+
+  const loadMoreOrders = async () => {
+    if (!isAdmin || !orderCursorRef.current || loadingMore === 'orders') return;
+    setLoadingMore('orders');
+    try {
+      const snap = await getDocs(
+        query(
+          collection(db, 'orders'),
+          orderBy('createdAt', 'desc'),
+          startAfter(orderCursorRef.current),
+          limit(ADMIN_PAGE_SIZE)
+        )
+      );
+      orderCursorRef.current = snap.docs[snap.docs.length - 1] || null;
+      setHasMoreOrders(snap.docs.length === ADMIN_PAGE_SIZE);
+      setOrders((prev) => [
+        ...prev,
+        ...snap.docs.map((d) => ({ ...(d.data() as Omit<OrderRecord, 'id'>), id: d.id })),
+      ]);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, 'admin_orders');
+    } finally {
+      setLoadingMore(null);
+    }
+  };
+
   useEffect(() => {
     loadAdminData();
   }, [loadAdminData]);
+
+  useEffect(() => {
+    if (section === 'history' && !conversionsLoaded && isAdmin) {
+      loadConversionsPage(true);
+    }
+  }, [section, conversionsLoaded, isAdmin, loadConversionsPage]);
 
   useEffect(() => {
     setEditablePlans(plans.length ? plans : DEFAULT_PLANS);
@@ -165,17 +248,19 @@ export const AdminView: React.FC<AdminViewProps> = ({ onNotify }) => {
 
   const handleApproveOrder = async (ord: OrderRecord) => {
     try {
-      await updateDoc(doc(db, 'orders', ord.id), {
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'orders', ord.id), {
         status: 'approved',
         note: ord.note || 'Đã xác nhận bởi Admin',
         updatedAt: serverTimestamp(),
       });
 
       if (ord.orderType === 'topup' || ord.planId === 'topup') {
-        await updateDoc(doc(db, 'users', ord.userId), {
+        batch.update(doc(db, 'users', ord.userId), {
           balanceVnd: increment(ord.amountVnd),
           updatedAt: serverTimestamp(),
         });
+        await batch.commit();
         setOrders((prev) => prev.map((o) => (o.id === ord.id ? { ...o, status: 'approved' } : o)));
         setUsers((prev) =>
           prev.map((u) =>
@@ -189,11 +274,12 @@ export const AdminView: React.FC<AdminViewProps> = ({ onNotify }) => {
       }
 
       const upgradePlan: PlanTier = ord.planId === 'pro' ? 'pro' : ord.planId === 'unlimited' ? 'unlimited' : 'plus';
-      await updateDoc(doc(db, 'users', ord.userId), {
+      batch.update(doc(db, 'users', ord.userId), {
         plan: upgradePlan,
         unlimitedOverride: upgradePlan === 'pro' || upgradePlan === 'unlimited',
         updatedAt: serverTimestamp(),
       });
+      await batch.commit();
       setOrders((prev) => prev.map((o) => (o.id === ord.id ? { ...o, status: 'approved' } : o)));
       setUsers((prev) =>
         prev.map((u) =>
@@ -231,13 +317,11 @@ export const AdminView: React.FC<AdminViewProps> = ({ onNotify }) => {
   const handleDeleteConversion = async (conv: ConversionRecord) => {
     if (!window.confirm(`Xóa bản thu "${conv.title}" của ${conv.ownerEmail}?`)) return;
     try {
-      const chunkSnap = await getDocs(query(collection(db, 'conversions', conv.id, 'chunks'), limit(200)));
-      if (!chunkSnap.empty) {
-        const batch = writeBatch(db);
-        chunkSnap.docs.forEach((d) => batch.delete(d.ref));
-        await batch.commit();
-      }
-      await deleteDoc(doc(db, 'conversions', conv.id));
+      const chunkSnap = await getDocs(query(collection(db, 'conversions', conv.id, 'chunks'), limit(450)));
+      const batch = writeBatch(db);
+      chunkSnap.docs.forEach((d) => batch.delete(d.ref));
+      batch.delete(doc(db, 'conversions', conv.id));
+      await batch.commit();
       setAllConversions((prev) => prev.filter((c) => c.id !== conv.id));
       onNotify('Đã xóa bản thu.', 'success');
     } catch (err) {
@@ -249,8 +333,9 @@ export const AdminView: React.FC<AdminViewProps> = ({ onNotify }) => {
   const handleSaveConfig = async () => {
     setSavingConfig(true);
     try {
+      const batch = writeBatch(db);
       for (const p of editablePlans) {
-        await setDoc(doc(db, 'plans', p.id), {
+        batch.set(doc(db, 'plans', p.id), {
           id: p.id,
           name: p.name.trim().slice(0, 100),
           tagline: p.tagline.trim().slice(0, 200),
@@ -266,7 +351,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onNotify }) => {
         });
       }
 
-      await setDoc(doc(db, 'settings', 'payment'), {
+      batch.set(doc(db, 'settings', 'payment'), {
         bankName: editablePayment.bankName.trim().slice(0, 120) || 'Vietcombank',
         accountNumber: editablePayment.accountNumber.trim().slice(0, 64) || '0000000000',
         accountHolder: editablePayment.accountHolder.trim().slice(0, 120) || 'THANH AM STUDIO',
@@ -274,6 +359,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onNotify }) => {
         supportZalo: (editablePayment.supportZalo || SUPPORT_ZALO).trim().slice(0, 32),
         updatedAt: serverTimestamp(),
       });
+      await batch.commit();
 
       await refreshCatalog();
       onNotify('Đã lưu cấu hình gói cước và thông tin thanh toán.', 'success');
@@ -491,6 +577,18 @@ export const AdminView: React.FC<AdminViewProps> = ({ onNotify }) => {
               </tbody>
             </table>
           </div>
+          {hasMoreUsers && (
+            <div className="flex justify-center">
+              <button
+                type="button"
+                disabled={loadingMore === 'users'}
+                onClick={loadMoreUsers}
+                className="px-4 py-2 text-xs font-semibold text-teal-800 dark:text-teal-300 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-teal-50 dark:hover:bg-teal-950/50 disabled:opacity-60 rounded-lg transition-colors"
+              >
+                {loadingMore === 'users' ? 'Đang tải thêm...' : 'Tải thêm người dùng'}
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -595,6 +693,18 @@ export const AdminView: React.FC<AdminViewProps> = ({ onNotify }) => {
               </tbody>
             </table>
           </div>
+          {hasMoreOrders && (
+            <div className="flex justify-center">
+              <button
+                type="button"
+                disabled={loadingMore === 'orders'}
+                onClick={loadMoreOrders}
+                className="px-4 py-2 text-xs font-semibold text-teal-800 dark:text-teal-300 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-teal-50 dark:hover:bg-teal-950/50 disabled:opacity-60 rounded-lg transition-colors"
+              >
+                {loadingMore === 'orders' ? 'Đang tải thêm...' : 'Tải thêm đơn hàng'}
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -799,6 +909,18 @@ export const AdminView: React.FC<AdminViewProps> = ({ onNotify }) => {
               ))}
             </tbody>
           </table>
+          {hasMoreConvs && (
+            <div className="p-3 border-t border-slate-100 dark:border-slate-800 flex justify-center">
+              <button
+                type="button"
+                disabled={loadingMore === 'convs'}
+                onClick={() => loadConversionsPage(false)}
+                className="px-4 py-2 text-xs font-semibold text-teal-800 dark:text-teal-300 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-teal-50 dark:hover:bg-teal-950/50 disabled:opacity-60 rounded-lg transition-colors"
+              >
+                {loadingMore === 'convs' ? 'Đang tải thêm...' : 'Tải thêm lịch sử'}
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

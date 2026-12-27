@@ -44,9 +44,9 @@ interface CertCache {
 
 let certCache: CertCache = { certs: {}, expiresAt: 0 };
 
-async function getGooglePublicCerts(): Promise<Record<string, string>> {
+async function getGooglePublicCerts(forceRefresh = false): Promise<Record<string, string>> {
   const now = Date.now();
-  if (certCache.expiresAt > now && Object.keys(certCache.certs).length > 0) {
+  if (!forceRefresh && certCache.expiresAt > now && Object.keys(certCache.certs).length > 0) {
     return certCache.certs;
   }
   const resp = await fetch(
@@ -89,8 +89,12 @@ async function verifyFirebaseIdToken(token: string): Promise<VerifiedUser> {
     throw new Error('Thuật toán token không được hỗ trợ.');
   }
 
-  const certs = await getGooglePublicCerts();
-  const certPem = certs[header.kid];
+  let certs = await getGooglePublicCerts();
+  let certPem = certs[header.kid];
+  if (!certPem) {
+    certs = await getGooglePublicCerts(true);
+    certPem = certs[header.kid];
+  }
   if (!certPem) {
     throw new Error('Không tìm thấy chứng chỉ ký cho token.');
   }

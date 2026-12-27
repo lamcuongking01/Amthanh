@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import {
   onAuthStateChanged,
+  reauthenticateWithPopup,
   signInWithPopup,
   signOut,
   type User,
@@ -37,8 +38,11 @@ interface AuthContextValue {
   paymentSettings: PaymentSettings;
   activePlanConfig: PlanDefinition;
   signingIn: boolean;
+  reauthenticating: boolean;
   authError: string | null;
+  authErrorCode: string | null;
   signInWithGoogle: () => Promise<void>;
+  reauthenticateWithGoogle: () => Promise<{ ok: boolean; cancelled?: boolean; error?: string }>;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
   refreshCatalog: () => Promise<void>;
@@ -52,7 +56,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
+  const [reauthenticating, setReauthenticating] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authErrorCode, setAuthErrorCode] = useState<string | null>(null);
   const [plans, setPlans] = useState<PlanDefinition[]>(DEFAULT_PLANS);
   const [paymentSettings, setPaymentSettings] = useState<PaymentSettings>(DEFAULT_PAYMENT_SETTINGS);
 
@@ -170,10 +176,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         try {
           const loaded = await ensureUserProfile(firebaseUser);
           setProfile(loaded);
+          setAuthError(null);
+          setAuthErrorCode(null);
           await loadCatalog();
         } catch (err) {
           console.error('Failed loading user profile:', err);
-          setAuthError('Không thể tải thông tin tài khoản. Vui lòng thử lại.');
+          setAuthError('Không thể tải thông tin tài khoản. Vui lòng thử xác thực lại bằng Google.');
+          setAuthErrorCode('profile-load-failed');
         }
       } else {
         setProfile(null);
@@ -186,28 +195,116 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [ensureUserProfile, loadCatalog]);
 
+  const mapAuthError = useCallback((err: unknown): { code: string; message: string | null } => {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code || '')
+        : '';
+    const msg = err instanceof Error ? err.message : String(err || '');
+
+    if (
+      code === 'auth/popup-closed-by-user' ||
+      code === 'auth/cancelled-popup-request' ||
+      msg.includes('popup-closed-by-user') ||
+      msg.includes('cancelled-popup-request')
+    ) {
+      return { code: 'cancelled', message: null };
+    }
+    if (code === 'auth/unauthorized-domain' || msg.includes('unauthorized-domain')) {
+      return {
+        code: 'auth/unauthorized-domain',
+        message: `Tên miền "${window.location.hostname}" chưa được cấp phép đăng nhập Google trong Firebase Auth → Authorized domains.`,
+      };
+    }
+    if (code === 'auth/popup-blocked' || msg.includes('popup-blocked')) {
+      return {
+        code: 'auth/popup-blocked',
+        message:
+          'Trình duyệt đã chặn cửa sổ đăng nhập Google. Hãy cho phép cửa sổ bật lên (pop-up) hoặc mở bằng Chrome / Safari.',
+      };
+    }
+    if (code === 'auth/operation-not-allowed' || msg.includes('operation-not-allowed')) {
+      return {
+        code: 'auth/operation-not-allowed',
+        message: 'Phương thức đăng nhập Google chưa được bật trong Firebase Authentication.',
+      };
+    }
+    if (code === 'auth/network-request-failed' || msg.includes('network-request-failed')) {
+      return {
+        code: 'auth/network-request-failed',
+        message: 'Lỗi kết nối mạng khi xác thực Google. Vui lòng kiểm tra Internet và thử lại.',
+      };
+    }
+    return {
+      code: code || 'unknown',
+      message: 'Không thể xác thực bằng Google. Vui lòng thử lại và đảm bảo trình duyệt cho phép cửa sổ bật lên.',
+    };
+  }, []);
+
   const signInWithGoogle = useCallback(async () => {
     setSigningIn(true);
     setAuthError(null);
+    setAuthErrorCode(null);
     try {
-      await signInWithPopup(auth, googleProvider);
+      const cred = await signInWithPopup(auth, googleProvider);
+      await cred.user.getIdToken(true);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Đăng nhập không thành công.';
-      if (msg.includes('unauthorized-domain')) {
-        setAuthError(
-          `Tên miền "${window.location.hostname}" chưa được cấp phép trong Firebase Auth → Authorized domains.`
-        );
-      } else if (!msg.includes('popup-closed-by-user')) {
-        setAuthError('Không thể đăng nhập bằng Google. Vui lòng kiểm tra trình duyệt cho phép cửa sổ bật lên và thử lại.');
+      const mapped = mapAuthError(err);
+      if (mapped.message) {
+        setAuthError(mapped.message);
+        setAuthErrorCode(mapped.code);
       }
     } finally {
       setSigningIn(false);
     }
-  }, []);
+  }, [mapAuthError]);
+
+  const reauthenticateWithGoogle = useCallback(
+    async (): Promise<{ ok: boolean; cancelled?: boolean; error?: string }> => {
+      setReauthenticating(true);
+      setAuthError(null);
+      setAuthErrorCode(null);
+      try {
+        if (auth.currentUser) {
+          try {
+            await reauthenticateWithPopup(auth.currentUser, googleProvider);
+          } catch (reauthErr) {
+            const mapped = mapAuthError(reauthErr);
+            if (mapped.code === 'auth/user-mismatch' || mapped.code === 'auth/requires-recent-login') {
+              await signInWithPopup(auth, googleProvider);
+            } else {
+              throw reauthErr;
+            }
+          }
+          await auth.currentUser.getIdToken(true);
+          const loaded = await ensureUserProfile(auth.currentUser);
+          setProfile(loaded);
+          await loadCatalog();
+          return { ok: true };
+        }
+        const cred = await signInWithPopup(auth, googleProvider);
+        await cred.user.getIdToken(true);
+        return { ok: true };
+      } catch (err) {
+        const mapped = mapAuthError(err);
+        if (!mapped.message) {
+          return { ok: false, cancelled: true };
+        }
+        setAuthError(mapped.message);
+        setAuthErrorCode(mapped.code);
+        return { ok: false, error: mapped.message };
+      } finally {
+        setReauthenticating(false);
+      }
+    },
+    [ensureUserProfile, loadCatalog, mapAuthError]
+  );
 
   const logout = useCallback(async () => {
     await signOut(auth);
     setProfile(null);
+    setAuthError(null);
+    setAuthErrorCode(null);
   }, []);
 
   const refreshProfile = useCallback(async () => {
@@ -289,8 +386,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         paymentSettings,
         activePlanConfig,
         signingIn,
+        reauthenticating,
         authError,
+        authErrorCode,
         signInWithGoogle,
+        reauthenticateWithGoogle,
         logout,
         refreshProfile,
         refreshCatalog: loadCatalog,

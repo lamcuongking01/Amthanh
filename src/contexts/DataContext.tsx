@@ -13,6 +13,9 @@ import {
   serverTimestamp,
   increment,
   writeBatch,
+  startAfter,
+  type QueryDocumentSnapshot,
+  type DocumentData,
 } from 'firebase/firestore';
 import { db, generateDocId, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
@@ -81,6 +84,12 @@ interface DataContextValue {
   conversions: ConversionRecord[];
   playlists: PlaylistRecord[];
   loadingData: boolean;
+  hasMoreConversions: boolean;
+  loadingMoreConversions: boolean;
+  loadMoreConversions: () => Promise<void>;
+  hasMorePlaylists: boolean;
+  loadingMorePlaylists: boolean;
+  loadMorePlaylists: () => Promise<void>;
   localAudioIds: Set<string>;
   currentTrack: PlayerTrack | null;
   queue: PlayerTrack[];
@@ -129,11 +138,20 @@ interface DataContextValue {
 
 const DataContext = createContext<DataContextValue | null>(null);
 
+const CONVERSIONS_PAGE_SIZE = 20;
+const PLAYLISTS_PAGE_SIZE = 20;
+
 export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, recordConversionUsage } = useAuth();
   const [conversions, setConversions] = useState<ConversionRecord[]>([]);
   const [playlists, setPlaylists] = useState<PlaylistRecord[]>([]);
   const [loadingData, setLoadingData] = useState(false);
+  const [hasMoreConversions, setHasMoreConversions] = useState(false);
+  const [loadingMoreConversions, setLoadingMoreConversions] = useState(false);
+  const [hasMorePlaylists, setHasMorePlaylists] = useState(false);
+  const [loadingMorePlaylists, setLoadingMorePlaylists] = useState(false);
+  const convCursorRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const plCursorRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
   const [localAudioIds, setLocalAudioIds] = useState<Set<string>>(new Set());
 
   // Preferences persisted in localStorage
@@ -248,56 +266,68 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!user) {
       setConversions([]);
       setPlaylists([]);
+      setHasMoreConversions(false);
+      setHasMorePlaylists(false);
+      convCursorRef.current = null;
+      plCursorRef.current = null;
       setLocalAudioIds(new Set());
       return;
     }
     setLoadingData(true);
     try {
-      const convSnap = await getDocs(
-        query(
-          collection(db, 'conversions'),
-          where('ownerId', '==', user.uid),
-          orderBy('createdAt', 'desc'),
-          limit(100)
-        )
-      );
+      const [convSnap, plSnap] = await Promise.all([
+        getDocs(
+          query(
+            collection(db, 'conversions'),
+            where('ownerId', '==', user.uid),
+            orderBy('createdAt', 'desc'),
+            limit(CONVERSIONS_PAGE_SIZE)
+          )
+        ),
+        getDocs(
+          query(
+            collection(db, 'playlists'),
+            where('ownerId', '==', user.uid),
+            orderBy('updatedAt', 'desc'),
+            limit(PLAYLISTS_PAGE_SIZE)
+          )
+        ),
+      ]);
       const convList: ConversionRecord[] = convSnap.docs.map((d) => ({
         ...(d.data() as Omit<ConversionRecord, 'id'>),
         id: d.id,
       }));
+      convCursorRef.current = convSnap.docs[convSnap.docs.length - 1] || null;
+      setHasMoreConversions(convSnap.docs.length === CONVERSIONS_PAGE_SIZE);
       setConversions(convList);
       checkLocalBlobs(convList);
 
-      const plSnap = await getDocs(
-        query(
-          collection(db, 'playlists'),
-          where('ownerId', '==', user.uid),
-          orderBy('updatedAt', 'desc'),
-          limit(50)
-        )
-      );
       const plList: PlaylistRecord[] = plSnap.docs.map((d) => ({
         ...(d.data() as Omit<PlaylistRecord, 'id'>),
         id: d.id,
       }));
+      plCursorRef.current = plSnap.docs[plSnap.docs.length - 1] || null;
+      setHasMorePlaylists(plSnap.docs.length === PLAYLISTS_PAGE_SIZE);
       setPlaylists(plList);
     } catch {
       try {
-        const convSnap = await getDocs(
-          query(collection(db, 'conversions'), where('ownerId', '==', user.uid), limit(100))
-        );
+        const [convSnap, plSnap] = await Promise.all([
+          getDocs(query(collection(db, 'conversions'), where('ownerId', '==', user.uid), limit(CONVERSIONS_PAGE_SIZE))),
+          getDocs(query(collection(db, 'playlists'), where('ownerId', '==', user.uid), limit(PLAYLISTS_PAGE_SIZE))),
+        ]);
         const convList: ConversionRecord[] = convSnap.docs
           .map((d) => ({ ...(d.data() as Omit<ConversionRecord, 'id'>), id: d.id }))
           .sort((a, b) => (b.createdAt?.toMillis() || 0) - (a.createdAt?.toMillis() || 0));
+        convCursorRef.current = null;
+        setHasMoreConversions(false);
         setConversions(convList);
         checkLocalBlobs(convList);
 
-        const plSnap = await getDocs(
-          query(collection(db, 'playlists'), where('ownerId', '==', user.uid), limit(50))
-        );
         const plList: PlaylistRecord[] = plSnap.docs
           .map((d) => ({ ...(d.data() as Omit<PlaylistRecord, 'id'>), id: d.id }))
           .sort((a, b) => (b.updatedAt?.toMillis() || 0) - (a.updatedAt?.toMillis() || 0));
+        plCursorRef.current = null;
+        setHasMorePlaylists(false);
         setPlaylists(plList);
       } catch (fallbackErr) {
         handleFirestoreError(fallbackErr, OperationType.LIST, 'conversions');
@@ -306,6 +336,69 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setLoadingData(false);
     }
   }, [user, checkLocalBlobs]);
+
+  const loadMoreConversions = useCallback(async () => {
+    if (!user || !convCursorRef.current || loadingMoreConversions) return;
+    setLoadingMoreConversions(true);
+    try {
+      const snap = await getDocs(
+        query(
+          collection(db, 'conversions'),
+          where('ownerId', '==', user.uid),
+          orderBy('createdAt', 'desc'),
+          startAfter(convCursorRef.current),
+          limit(CONVERSIONS_PAGE_SIZE)
+        )
+      );
+      if (snap.empty) {
+        setHasMoreConversions(false);
+        return;
+      }
+      const nextItems: ConversionRecord[] = snap.docs.map((d) => ({
+        ...(d.data() as Omit<ConversionRecord, 'id'>),
+        id: d.id,
+      }));
+      convCursorRef.current = snap.docs[snap.docs.length - 1];
+      setHasMoreConversions(snap.docs.length === CONVERSIONS_PAGE_SIZE);
+      setConversions((prev) => [...prev, ...nextItems]);
+      checkLocalBlobs(nextItems);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, 'conversions');
+    } finally {
+      setLoadingMoreConversions(false);
+    }
+  }, [user, loadingMoreConversions, checkLocalBlobs]);
+
+  const loadMorePlaylists = useCallback(async () => {
+    if (!user || !plCursorRef.current || loadingMorePlaylists) return;
+    setLoadingMorePlaylists(true);
+    try {
+      const snap = await getDocs(
+        query(
+          collection(db, 'playlists'),
+          where('ownerId', '==', user.uid),
+          orderBy('updatedAt', 'desc'),
+          startAfter(plCursorRef.current),
+          limit(PLAYLISTS_PAGE_SIZE)
+        )
+      );
+      if (snap.empty) {
+        setHasMorePlaylists(false);
+        return;
+      }
+      const nextItems: PlaylistRecord[] = snap.docs.map((d) => ({
+        ...(d.data() as Omit<PlaylistRecord, 'id'>),
+        id: d.id,
+      }));
+      plCursorRef.current = snap.docs[snap.docs.length - 1];
+      setHasMorePlaylists(snap.docs.length === PLAYLISTS_PAGE_SIZE);
+      setPlaylists((prev) => [...prev, ...nextItems]);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, 'playlists');
+    } finally {
+      setLoadingMorePlaylists(false);
+    }
+  }, [user, loadingMorePlaylists]);
 
   useEffect(() => {
     refreshLibrary();
@@ -344,12 +437,30 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
 
       try {
-        await setDoc(doc(db, 'conversions', input.id), payload);
+        const convRef = doc(db, 'conversions', input.id);
         if (input.fullText.length > 0) {
           const textChunks = splitTextForStorage(input.fullText, 30000);
-          for (let i = 0; i < textChunks.length; i += 100) {
+          const firstBatchSize = Math.min(450, textChunks.length);
+          const encryptedFirst = await Promise.all(
+            textChunks.slice(0, firstBatchSize).map((chunkText) =>
+              encryptTextWithCode(chunkText, user.uid, accessCode)
+            )
+          );
+          const firstBatch = writeBatch(db);
+          firstBatch.set(convRef, payload);
+          encryptedFirst.forEach((encText, idx) => {
+            const chunkRef = doc(db, 'conversions', input.id, 'chunks', `c_${idx}`);
+            firstBatch.set(chunkRef, {
+              ownerId: user.uid,
+              index: idx,
+              text: encText,
+            });
+          });
+          await firstBatch.commit();
+
+          for (let i = firstBatchSize; i < textChunks.length; i += 450) {
             const batch = writeBatch(db);
-            const slice = textChunks.slice(i, i + 100);
+            const slice = textChunks.slice(i, i + 450);
             const encryptedList = await Promise.all(
               slice.map((chunkText) => encryptTextWithCode(chunkText, user.uid, accessCode))
             );
@@ -364,6 +475,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             });
             await batch.commit();
           }
+        } else {
+          await setDoc(convRef, payload);
         }
       } catch (err) {
         handleFirestoreError(err, OperationType.CREATE, path);
@@ -384,13 +497,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const deleteConversion = useCallback(async (id: string) => {
     const path = `conversions/${id}`;
     try {
-      const chunkSnap = await getDocs(query(collection(db, 'conversions', id, 'chunks'), limit(200)));
-      if (!chunkSnap.empty) {
-        const batch = writeBatch(db);
-        chunkSnap.docs.forEach((d) => batch.delete(d.ref));
-        await batch.commit();
-      }
-      await deleteDoc(doc(db, 'conversions', id));
+      const chunkSnap = await getDocs(
+        query(collection(db, 'conversions', id, 'chunks'), where('ownerId', '==', user?.uid || ''), limit(450))
+      );
+      const batch = writeBatch(db);
+      chunkSnap.docs.forEach((d) => batch.delete(d.ref));
+      batch.delete(doc(db, 'conversions', id));
+      await batch.commit();
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, path);
     }
@@ -402,7 +515,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       next.delete(id);
       return next;
     });
-  }, []);
+  }, [user?.uid]);
 
   const renameConversion = useCallback(async (id: string, title: string) => {
     const safeTitle = title.trim().slice(0, 200);
@@ -432,7 +545,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       try {
         const chunkSnap = await getDocs(
-          query(collection(db, 'conversions', conversionId, 'chunks'), limit(200))
+          query(
+            collection(db, 'conversions', conversionId, 'chunks'),
+            where('ownerId', '==', conv?.ownerId || user?.uid || ''),
+            orderBy('index', 'asc'),
+            limit(200)
+          )
         );
         if (!chunkSnap.empty) {
           const ordered = chunkSnap.docs
@@ -523,18 +641,18 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const deletePlaylist = useCallback(async (id: string) => {
     try {
-      const trackSnap = await getDocs(query(collection(db, 'playlists', id, 'tracks'), limit(200)));
-      if (!trackSnap.empty) {
-        const batch = writeBatch(db);
-        trackSnap.docs.forEach((d) => batch.delete(d.ref));
-        await batch.commit();
-      }
-      await deleteDoc(doc(db, 'playlists', id));
+      const trackSnap = await getDocs(
+        query(collection(db, 'playlists', id, 'tracks'), where('ownerId', '==', user?.uid || ''), limit(450))
+      );
+      const batch = writeBatch(db);
+      trackSnap.docs.forEach((d) => batch.delete(d.ref));
+      batch.delete(doc(db, 'playlists', id));
+      await batch.commit();
       setPlaylists((prev) => prev.filter((p) => p.id !== id));
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `playlists/${id}`);
     }
-  }, []);
+  }, [user?.uid]);
 
   const fetchPlaylistTracks = useCallback(
     async (playlistId: string): Promise<PlaylistTrackRecord[]> => {
@@ -544,14 +662,26 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           query(
             collection(db, 'playlists', playlistId, 'tracks'),
             where('ownerId', '==', user.uid),
+            orderBy('order', 'asc'),
             limit(200)
           )
         );
-        return snap.docs
-          .map((d) => ({ ...(d.data() as Omit<PlaylistTrackRecord, 'id'>), id: d.id }))
-          .sort((a, b) => a.order - b.order);
-      } catch (err) {
-        handleFirestoreError(err, OperationType.LIST, `playlists/${playlistId}/tracks`);
+        return snap.docs.map((d) => ({ ...(d.data() as Omit<PlaylistTrackRecord, 'id'>), id: d.id }));
+      } catch {
+        try {
+          const fallbackSnap = await getDocs(
+            query(
+              collection(db, 'playlists', playlistId, 'tracks'),
+              where('ownerId', '==', user.uid),
+              limit(200)
+            )
+          );
+          return fallbackSnap.docs
+            .map((d) => ({ ...(d.data() as Omit<PlaylistTrackRecord, 'id'>), id: d.id }))
+            .sort((a, b) => a.order - b.order);
+        } catch (err) {
+          handleFirestoreError(err, OperationType.LIST, `playlists/${playlistId}/tracks`);
+        }
       }
     },
     [user]
@@ -564,7 +694,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const targetPl = playlists.find((p) => p.id === playlistId);
       const nextOrder = (targetPl?.trackCount || 0) + 1;
       try {
-        await setDoc(doc(db, 'playlists', playlistId, 'tracks', trackId), {
+        const batch = writeBatch(db);
+        batch.set(doc(db, 'playlists', playlistId, 'tracks', trackId), {
           ownerId: user.uid,
           conversionId: conv.id,
           title: conv.title.slice(0, 200),
@@ -575,10 +706,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           order: nextOrder,
           addedAt: serverTimestamp(),
         });
-        await updateDoc(doc(db, 'playlists', playlistId), {
+        batch.update(doc(db, 'playlists', playlistId), {
           trackCount: increment(1),
           updatedAt: serverTimestamp(),
         });
+        await batch.commit();
         setPlaylists((prev) =>
           prev.map((p) => (p.id === playlistId ? { ...p, trackCount: p.trackCount + 1 } : p))
         );
@@ -591,11 +723,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const removeTrackFromPlaylist = useCallback(async (playlistId: string, trackId: string) => {
     try {
-      await deleteDoc(doc(db, 'playlists', playlistId, 'tracks', trackId));
-      await updateDoc(doc(db, 'playlists', playlistId), {
+      const batch = writeBatch(db);
+      batch.delete(doc(db, 'playlists', playlistId, 'tracks', trackId));
+      batch.update(doc(db, 'playlists', playlistId), {
         trackCount: increment(-1),
         updatedAt: serverTimestamp(),
       });
+      await batch.commit();
       setPlaylists((prev) =>
         prev.map((p) =>
           p.id === playlistId ? { ...p, trackCount: Math.max(0, p.trackCount - 1) } : p
@@ -898,6 +1032,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         conversions,
         playlists,
         loadingData,
+        hasMoreConversions,
+        loadingMoreConversions,
+        loadMoreConversions,
+        hasMorePlaylists,
+        loadingMorePlaylists,
+        loadMorePlaylists,
         localAudioIds,
         currentTrack,
         queue,

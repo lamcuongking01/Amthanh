@@ -43,6 +43,9 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
   const {
     conversions,
     loadingData,
+    hasMoreConversions,
+    loadingMoreConversions,
+    loadMoreConversions,
     localAudioIds,
     playConversion,
     downloadConversion,
@@ -411,6 +414,18 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
               </div>
             );
           })}
+          {hasMoreConversions && (
+            <div className="pt-2 flex justify-center">
+              <button
+                type="button"
+                disabled={loadingMoreConversions}
+                onClick={loadMoreConversions}
+                className="px-4 py-2 text-xs font-semibold text-teal-800 dark:text-teal-300 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-teal-50 dark:hover:bg-teal-950/50 disabled:opacity-60 rounded-lg transition-colors"
+              >
+                {loadingMoreConversions ? 'Đang tải thêm...' : 'Tải thêm bản thu'}
+              </button>
+            </div>
+          )}
         </div>
       )}
 

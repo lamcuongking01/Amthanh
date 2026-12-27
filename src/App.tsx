@@ -10,6 +10,7 @@ import {
   MessageCircle,
   Mic,
   Moon,
+  RefreshCw,
   Share2,
   ShieldCheck,
   Sun,
@@ -42,7 +43,16 @@ interface StudioDraft {
 }
 
 const WorkspaceShell: React.FC = () => {
-  const { user, profile, authReady, isAdmin, activePlanConfig, logout } = useAuth();
+  const {
+    user,
+    profile,
+    authReady,
+    isAdmin,
+    activePlanConfig,
+    reauthenticating,
+    reauthenticateWithGoogle,
+    logout,
+  } = useAuth();
   const { currentTrack } = useData();
   const { theme, toggleTheme } = useTheme();
   const [activeTab, setActiveTab] = useState<ActiveTab>('studio');
@@ -225,14 +235,33 @@ const WorkspaceShell: React.FC = () => {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={logout}
-          className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors"
-        >
-          <LogOut className="w-3.5 h-3.5" />
-          Đăng xuất
-        </button>
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            disabled={reauthenticating}
+            onClick={async () => {
+              const res = await reauthenticateWithGoogle();
+              if (res.ok) {
+                notify('Đã xác thực lại tài khoản Google thành công.', 'success');
+              } else if (!res.cancelled && res.error) {
+                notify(res.error, 'error');
+              }
+            }}
+            className="flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-medium text-teal-800 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-950/60 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${reauthenticating ? 'animate-spin' : ''}`} />
+            Xác thực lại
+          </button>
+
+          <button
+            type="button"
+            onClick={logout}
+            className="flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            Đăng xuất
+          </button>
+        </div>
       </div>
     </div>
   );

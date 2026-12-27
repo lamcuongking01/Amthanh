@@ -11,6 +11,7 @@ import {
 import { useData } from '../contexts/DataContext';
 import { useAuth } from '../contexts/AuthContext';
 import { getLocalAudioBlob, getLocalScript } from '../lib/audioStore';
+import { isEncryptedPayload } from '../lib/cryptoStore';
 import { makeSafeFileName } from '../lib/audioEngine';
 import {
   COVER_OPTIONS,
@@ -31,6 +32,9 @@ function getCoverSrc(key: CoverKey): string | undefined {
 export const PlaylistsView: React.FC<PlaylistsViewProps> = ({ onNotify, onGoToPlans }) => {
   const {
     playlists,
+    hasMorePlaylists,
+    loadingMorePlaylists,
+    loadMorePlaylists,
     conversions,
     createPlaylist,
     deletePlaylist,
@@ -127,6 +131,8 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({ onNotify, onGoToPl
       if (!blob) continue;
       const script = (await getLocalScript(tr.conversionId)) || '';
       const convMeta = conversions.find((c) => c.id === tr.conversionId);
+      const rawScript = script || convMeta?.scriptPreview || '';
+      const safeSourceText = rawScript && !isEncryptedPayload(rawScript) ? rawScript : '';
       builtQueue.push({
         id: tr.conversionId,
         title: tr.title,
@@ -140,7 +146,7 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({ onNotify, onGoToPl
         audioUrl: URL.createObjectURL(blob),
         fileName: makeSafeFileName(tr.title, blob.type.includes('wav') ? 'wav' : 'mp3'),
         speed: convMeta?.speed || 1.0,
-        sourceText: script || convMeta?.scriptPreview || '',
+        sourceText: safeSourceText,
         providerUsed: 'edge',
       });
     }
@@ -398,6 +404,7 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({ onNotify, onGoToPl
           </button>
         </div>
       ) : (
+        <div className="space-y-4">
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
           {playlists.map((pl) => {
             const covSrc = getCoverSrc(pl.coverKey);
@@ -451,6 +458,19 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({ onNotify, onGoToPl
               </div>
             );
           })}
+        </div>
+        {hasMorePlaylists && (
+          <div className="pt-2 flex justify-center">
+            <button
+              type="button"
+              disabled={loadingMorePlaylists}
+              onClick={loadMorePlaylists}
+              className="px-4 py-2 text-xs font-semibold text-teal-800 dark:text-teal-300 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-teal-50 dark:hover:bg-teal-950/50 disabled:opacity-60 rounded-lg transition-colors"
+            >
+              {loadingMorePlaylists ? 'Đang tải thêm...' : 'Tải thêm danh sách phát'}
+            </button>
+          </div>
+        )}
         </div>
       )}
 

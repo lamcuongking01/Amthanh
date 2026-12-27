@@ -33,11 +33,9 @@ export async function requestTtsSegment(params: TtsGenerateParams): Promise<TtsG
   if (!user) {
     throw new TtsRequestError('Bạn cần đăng nhập bằng Google để tạo giọng đọc.');
   }
-  const token = await user.getIdToken();
-
-  let resp: Response;
-  try {
-    resp = await fetch('/api/tts/generate', {
+  const doFetch = async (forceRefresh: boolean): Promise<Response> => {
+    const token = await user.getIdToken(forceRefresh);
+    return fetch('/api/tts/generate', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -53,6 +51,14 @@ export async function requestTtsSegment(params: TtsGenerateParams): Promise<TtsG
       }),
       signal: params.signal,
     });
+  };
+
+  let resp: Response;
+  try {
+    resp = await doFetch(false);
+    if (resp.status === 401) {
+      resp = await doFetch(true);
+    }
   } catch (networkErr) {
     if (params.signal?.aborted) throw networkErr;
     throw new TtsRequestError(

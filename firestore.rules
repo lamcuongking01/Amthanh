@@ -238,7 +238,14 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           (isAdmin() && incoming().role == 'admin' && incoming().plan == 'unlimited' && incoming().unlimitedOverride == true && incoming().disabled == false)
-          || (!isAdmin() && incoming().role == 'user' && incoming().plan == 'free' && incoming().unlimitedOverride == false && incoming().disabled == false)
+          || (
+            !isAdmin()
+            && incoming().role == 'user'
+            && incoming().plan == 'free'
+            && incoming().unlimitedOverride == false
+            && incoming().disabled == false
+            && (!('balanceVnd' in incoming()) || incoming().balanceVnd == 0)
+          )
         );
       allow update: if isVerifiedUser()
         && isValidId(userId)
@@ -389,9 +396,9 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(planId);
     }
 
-    // /settings/{settingId} — bank/payment config read by signed-in users, admin write
+    // /settings/{settingId} — only payment/support config readable by signed-in users, admin write
     match /settings/{settingId} {
-      allow get: if isSignedIn() && isValidId(settingId);
+      allow get: if isSignedIn() && (settingId == 'payment' || isAdmin());
       allow list: if isAdmin();
       allow create, update: if isAdmin()
         && isValidId(settingId)
@@ -410,6 +417,9 @@ service cloud.firestore {
         && incoming().id == orderId
         && incoming().userId == request.auth.uid
         && incoming().userEmail == request.auth.token.email
+        && incoming().amountVnd >= 10000
+        && incoming().amountVnd <= 100000000
+        && (incoming().planId != 'topup' || !('orderType' in incoming()) || incoming().orderType == 'topup')
         && incoming().status == 'pending'
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
@@ -420,10 +430,6 @@ service cloud.firestore {
         && incoming().userId == existing().userId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && (
-          existing().status == 'pending'
-          || isAdmin()
-        )
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'note', 'updatedAt']);
       allow delete: if isAdmin() && isValidId(orderId);
     }

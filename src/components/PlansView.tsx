@@ -13,10 +13,14 @@ import {
   doc,
   getDocs,
   limit,
+  orderBy,
   query,
   serverTimestamp,
   setDoc,
+  startAfter,
   where,
+  type DocumentData,
+  type QueryDocumentSnapshot,
 } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
 import { db, generateDocId, handleFirestoreError, OperationType } from '../lib/firebase';
@@ -53,8 +57,12 @@ export const PlansView: React.FC<PlansViewProps> = ({ onNotify }) => {
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [orders, setOrders] = useState<OrderRecord[]>([]);
+  const [hasMoreOrders, setHasMoreOrders] = useState(false);
+  const [loadingMoreOrders, setLoadingMoreOrders] = useState(false);
+  const orderCursorRef = React.useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
   const [orderCodeDraft, setOrderCodeDraft] = useState('');
 
+  const ORDERS_PAGE_SIZE = 15;
   const zaloPhone = (paymentSettings.supportZalo || SUPPORT_ZALO).replace(/\s+/g, '');
   const zaloHref = `https://zalo.me/${zaloPhone}`;
 
@@ -62,16 +70,61 @@ export const PlansView: React.FC<PlansViewProps> = ({ onNotify }) => {
     if (!user) return;
     try {
       const snap = await getDocs(
-        query(collection(db, 'orders'), where('userId', '==', user.uid), limit(30))
+        query(
+          collection(db, 'orders'),
+          where('userId', '==', user.uid),
+          orderBy('createdAt', 'desc'),
+          limit(ORDERS_PAGE_SIZE)
+        )
       );
-      const list = snap.docs
-        .map((d) => ({ ...(d.data() as Omit<OrderRecord, 'id'>), id: d.id }))
-        .sort((a, b) => (b.createdAt?.toMillis() || 0) - (a.createdAt?.toMillis() || 0));
+      const list = snap.docs.map((d) => ({ ...(d.data() as Omit<OrderRecord, 'id'>), id: d.id }));
+      orderCursorRef.current = snap.docs[snap.docs.length - 1] || null;
+      setHasMoreOrders(snap.docs.length === ORDERS_PAGE_SIZE);
       setOrders(list);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.LIST, 'orders');
+    } catch {
+      try {
+        const snap = await getDocs(
+          query(collection(db, 'orders'), where('userId', '==', user.uid), limit(ORDERS_PAGE_SIZE))
+        );
+        const list = snap.docs
+          .map((d) => ({ ...(d.data() as Omit<OrderRecord, 'id'>), id: d.id }))
+          .sort((a, b) => (b.createdAt?.toMillis() || 0) - (a.createdAt?.toMillis() || 0));
+        orderCursorRef.current = null;
+        setHasMoreOrders(false);
+        setOrders(list);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, 'orders');
+      }
     }
   }, [user]);
+
+  const loadMoreOrders = useCallback(async () => {
+    if (!user || !orderCursorRef.current || loadingMoreOrders) return;
+    setLoadingMoreOrders(true);
+    try {
+      const snap = await getDocs(
+        query(
+          collection(db, 'orders'),
+          where('userId', '==', user.uid),
+          orderBy('createdAt', 'desc'),
+          startAfter(orderCursorRef.current),
+          limit(ORDERS_PAGE_SIZE)
+        )
+      );
+      if (snap.empty) {
+        setHasMoreOrders(false);
+        return;
+      }
+      const nextList = snap.docs.map((d) => ({ ...(d.data() as Omit<OrderRecord, 'id'>), id: d.id }));
+      orderCursorRef.current = snap.docs[snap.docs.length - 1];
+      setHasMoreOrders(snap.docs.length === ORDERS_PAGE_SIZE);
+      setOrders((prev) => [...prev, ...nextList]);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, 'orders');
+    } finally {
+      setLoadingMoreOrders(false);
+    }
+  }, [user, loadingMoreOrders]);
 
   useEffect(() => {
     loadOrders();
@@ -413,6 +466,18 @@ export const PlansView: React.FC<PlansViewProps> = ({ onNotify }) => {
               </tbody>
             </table>
           </div>
+          {hasMoreOrders && (
+            <div className="flex justify-center pt-1">
+              <button
+                type="button"
+                disabled={loadingMoreOrders}
+                onClick={loadMoreOrders}
+                className="px-4 py-2 text-xs font-semibold text-teal-800 dark:text-teal-300 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-teal-50 dark:hover:bg-teal-950/50 disabled:opacity-60 rounded-lg transition-colors"
+              >
+                {loadingMoreOrders ? 'Đang tải thêm...' : 'Tải thêm đơn hàng'}
+              </button>
+            </div>
+          )}
         </div>
       )}
 

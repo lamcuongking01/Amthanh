@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/AuthContext';
 import { useData } from '../contexts/DataContext';
 import {
   getLocalAccessCode,
@@ -41,6 +42,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
   onGoToStudio,
   onNotify,
 }) => {
+  const { isDemoMode } = useAuth();
   const { isDemoMode } = useAuth();
   const {
     conversions,

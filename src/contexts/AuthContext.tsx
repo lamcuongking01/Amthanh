@@ -33,6 +33,12 @@ import {
   isStaticFileProtocol,
   setDemoModeFlag,
 } from '../lib/demoStore';
+import {
+  DEMO_PROFILE,
+  getDemoModeFlag,
+  isStaticFileProtocol,
+  setDemoModeFlag,
+} from '../lib/demoStore';
 
 interface AuthContextValue {
   user: User | null;

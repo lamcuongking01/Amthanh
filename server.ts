@@ -8,6 +8,7 @@ import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
 import { fileURLToPath } from 'url';
 import { VOICE_OPTIONS, EMOTION_OPTIONS, LANGUAGE_OPTIONS } from './src/shared/catalog.ts';
 import { syncRootStaticFiles } from './scripts/syncStatic.mjs';
+import { syncRootStaticFiles } from './scripts/syncStatic.mjs';
 
 dotenv.config();
 
@@ -636,6 +637,15 @@ async function startServer() {
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
+  }
+
+  try {
+    const syncResult = syncRootStaticFiles(__dirname);
+    if (syncResult.synced.length > 0) {
+      console.log(`Synced root static bundle files: ${syncResult.synced.join(', ')}`);
+    }
+  } catch (syncErr) {
+    console.warn('Could not auto-sync root static files:', syncErr);
   }
 
   try {

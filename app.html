@@ -41,9 +41,111 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+    <style>
+      #thanh-am-boot-shell{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#f8fafc;color:#0f172a;font-family:'Manrope',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;box-sizing:border-box}
+      #thanh-am-boot-card{max-width:460px;width:100%;background:#ffffff;border:1px solid #e2e8f0;border-radius:16px;padding:28px 24px;text-align:center;box-shadow:0 4px 20px rgba(15,23,42,0.05)}
+      #thanh-am-boot-logo{display:inline-flex;align-items:center;gap:8px;font-family:'Plus Jakarta Sans',sans-serif;font-weight:700;font-size:18px;color:#0f766e;margin-bottom:14px}
+      #thanh-am-boot-spinner{width:28px;height:28px;margin:8px auto 14px;border:3px solid #ccfbf1;border-top-color:#0f766e;border-radius:9999px;animation:thanhAmSpin 0.8s linear infinite}
+      #thanh-am-boot-error{display:none;text-align:left;margin-top:8px}
+      #thanh-am-boot-error h1{margin:0 0 8px;font-size:17px;font-weight:700;color:#0f172a;text-align:center}
+      #thanh-am-boot-reason{margin:0 0 12px;font-size:13.5px;line-height:1.55;color:#b91c1c;background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:10px 12px;word-break:break-word}
+      #thanh-am-boot-tips{margin:0 0 16px;padding-left:18px;font-size:13px;line-height:1.6;color:#475569}
+      #thanh-am-boot-actions{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
+      .thanh-am-btn-primary{appearance:none;border:none;background:#0f766e;color:#ffffff;font-weight:600;font-size:13.5px;padding:10px 18px;border-radius:10px;cursor:pointer}
+      .thanh-am-btn-primary:hover{background:#115e59}
+      .thanh-am-btn-link{display:inline-flex;align-items:center;justify-content:center;border:1px solid #cbd5e1;color:#0f172a;text-decoration:none;font-weight:600;font-size:13px;padding:9px 14px;border-radius:10px}
+      @keyframes thanhAmSpin{to{transform:rotate(360deg)}}
+      @media(prefers-color-scheme:dark){
+        #thanh-am-boot-shell{background:#0b1120;color:#f1f5f9}
+        #thanh-am-boot-card{background:#0f172a;border-color:#1e293b}
+        #thanh-am-boot-logo{color:#2dd4bf}
+        #thanh-am-boot-error h1{color:#f8fafc}
+        #thanh-am-boot-tips{color:#cbd5e1}
+        #thanh-am-boot-reason{background:rgba(127,29,29,0.28);border-color:#7f1d1d;color:#fecaca}
+        .thanh-am-btn-link{border-color:#334155;color:#e2e8f0}
+      }
+    </style>
   </head>
   <body class="bg-slate-50 text-slate-900 antialiased selection:bg-teal-100 selection:text-teal-900">
-    <div id="root"></div>
+    <div id="root">
+      <div id="thanh-am-boot-shell" role="status" aria-live="polite">
+        <div id="thanh-am-boot-card">
+          <div id="thanh-am-boot-logo">
+            <svg width="22" height="22" viewBox="0 0 64 64" aria-hidden="true">
+              <rect width="64" height="64" rx="16" fill="#0f766e" />
+              <path d="M16 32v-6m8 16V22m8 28V14m8 28V22m8 16v-6" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round" />
+            </svg>
+            <span>Thanh Âm</span>
+          </div>
+
+          <div id="thanh-am-boot-loading">
+            <div id="thanh-am-boot-spinner"></div>
+            <p style="margin:0;font-size:14px;font-weight:600">Đang mở phòng thu Thanh Âm...</p>
+            <p style="margin:6px 0 0;font-size:12.5px;color:#64748b">Vui lòng chờ giây lát để tải giao diện và bộ giọng đọc.</p>
+          </div>
+
+          <div id="thanh-am-boot-error">
+            <h1>Không thể tải giao diện Thanh Âm</h1>
+            <p id="thanh-am-boot-reason">Mã JavaScript (script.js) chưa khởi chạy được.</p>
+            <ul id="thanh-am-boot-tips">
+              <li>Đảm bảo các file <strong>index.html</strong>, <strong>script.js</strong>, <strong>style.css</strong> và thư mục <strong>assets/</strong> nằm cùng một thư mục.</li>
+              <li>Nếu đăng lên GitHub Pages, hãy tải lại trang bằng Ctrl+F5 để xóa bộ nhớ đệm cũ.</li>
+              <li>Nếu mở trực tiếp trên máy tính, hãy thử bằng Chrome, Edge hoặc Firefox bản mới.</li>
+            </ul>
+            <div id="thanh-am-boot-actions">
+              <button type="button" class="thanh-am-btn-primary" onclick="location.reload()">Tải lại trang</button>
+              <a class="thanh-am-btn-link" href="https://zalo.me/0394629016" target="_blank" rel="noopener noreferrer">Hỗ trợ Zalo: 0394629016</a>
+            </div>
+          </div>
+
+          <noscript>
+            <div style="text-align:left;margin-top:12px;font-size:13.5px;line-height:1.55;color:#b91c1c;background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:12px">
+              Trình duyệt của bạn đang tắt JavaScript. Vui lòng bật JavaScript để mở phòng thu Thanh Âm.
+            </div>
+          </noscript>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      (function () {
+        var shown = false;
+        function showBootError(detail) {
+          if (window.__THANH_AM_BOOTED__ || shown) return;
+          shown = true;
+          var loading = document.getElementById('thanh-am-boot-loading');
+          var errBox = document.getElementById('thanh-am-boot-error');
+          var reason = document.getElementById('thanh-am-boot-reason');
+          if (loading) loading.style.display = 'none';
+          if (errBox) errBox.style.display = 'block';
+          if (reason && detail) reason.textContent = detail;
+        }
+        window.addEventListener('error', function (evt) {
+          if (window.__THANH_AM_BOOTED__) return;
+          var target = evt.target;
+          if (target && (target.tagName === 'SCRIPT' || target.tagName === 'LINK')) {
+            var src = target.src || target.href || '';
+            if (src.indexOf('script.js') !== -1 || src.indexOf('main.tsx') !== -1) {
+              showBootError('Không thể tải file "' + src + '". Hãy kiểm tra file script.js có nằm cùng thư mục với index.html hay không.');
+            }
+            return;
+          }
+          if (evt.message) {
+            showBootError('Lỗi khởi động JavaScript: ' + evt.message);
+          }
+        }, true);
+        window.addEventListener('unhandledrejection', function (evt) {
+          if (window.__THANH_AM_BOOTED__) return;
+          var msg = evt.reason && evt.reason.message ? evt.reason.message : String(evt.reason || '');
+          if (msg) showBootError('Lỗi không xử lý được khi mở ứng dụng: ' + msg);
+        });
+        window.__THANH_AM_BOOT_TIMER__ = window.setTimeout(function () {
+          if (!window.__THANH_AM_BOOTED__ && document.getElementById('thanh-am-boot-shell')) {
+            showBootError('Quá thời gian chờ tải script.js (6 giây). Vui lòng kiểm tra kết nối mạng hoặc đủ bộ 3 file index.html, script.js, style.css.');
+          }
+        }, 6000);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

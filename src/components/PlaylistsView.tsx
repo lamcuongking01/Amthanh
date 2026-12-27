@@ -43,7 +43,7 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({ onNotify, onGoToPl
     removeTrackFromPlaylist,
     playTrack,
   } = useData();
-  const { activePlanConfig, isUnlimited } = useAuth();
+  const { isDemoMode, activePlanConfig, isUnlimited } = useAuth();
 
   const [selectedPlaylist, setSelectedPlaylist] = useState<PlaylistRecord | null>(null);
   const [tracks, setTracks] = useState<PlaylistTrackRecord[]>([]);
@@ -128,11 +128,31 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({ onNotify, onGoToPl
     const builtQueue: PlayerTrack[] = [];
     for (const tr of tracks) {
       const blob = await getLocalAudioBlob(tr.conversionId);
-      if (!blob) continue;
       const script = (await getLocalScript(tr.conversionId)) || '';
       const convMeta = conversions.find((c) => c.id === tr.conversionId);
       const rawScript = script || convMeta?.scriptPreview || '';
       const safeSourceText = rawScript && !isEncryptedPayload(rawScript) ? rawScript : '';
+      if (!blob) {
+        if (isDemoMode && safeSourceText) {
+          builtQueue.push({
+            id: tr.conversionId,
+            title: tr.title,
+            voiceId: convMeta?.voiceId,
+            voiceLabel: tr.voiceLabel,
+            emotionId: tr.emotion,
+            emotionLabel: getEmotionById(tr.emotion).label,
+            language: convMeta?.language || 'vi-VN',
+            durationSec: tr.durationSec,
+            bitrate: 0,
+            audioUrl: '',
+            fileName: makeSafeFileName(tr.title, 'mp3'),
+            speed: convMeta?.speed || 1.0,
+            sourceText: safeSourceText,
+            providerUsed: 'browser',
+          });
+        }
+        continue;
+      }
       builtQueue.push({
         id: tr.conversionId,
         title: tr.title,

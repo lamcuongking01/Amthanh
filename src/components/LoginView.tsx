@@ -9,7 +9,7 @@ const FIREBASE_AUTH_SETTINGS_URL =
   'https://console.firebase.google.com/project/gen-lang-client-0155539935/authentication/settings';
 
 export const LoginView: React.FC = () => {
-  const { signInWithGoogle, signingIn, authError, authErrorCode } = useAuth();
+  const { signInWithGoogle, enterDemoMode, signingIn, authError, authErrorCode } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const [shareOpen, setShareOpen] = useState(false);
   const [copiedDomain, setCopiedDomain] = useState(false);
@@ -76,7 +76,7 @@ export const LoginView: React.FC = () => {
                 Biến truyện ngắn, sách nói, kịch bản podcast hay tài liệu dài không giới hạn số từ thành file âm thanh MP3 chất lượng cao. Đầy đủ giọng nam và nữ miền Bắc, miền Nam với tùy chỉnh cảm xúc, tốc độ đọc và âm nền kể chuyện.
               </p>
 
-              <div className="flex flex-wrap items-center gap-4 mb-6">
+              <div className="flex flex-wrap items-center gap-3 mb-6">
                 <button
                   type="button"
                   onClick={signInWithGoogle}
@@ -95,45 +95,63 @@ export const LoginView: React.FC = () => {
                   )}
                   Bắt đầu bằng tài khoản Google
                 </button>
-                <span className="text-sm text-slate-500 dark:text-slate-400">
-                  Đăng nhập để lưu lịch sử và danh sách phát
-                </span>
+                <button
+                  type="button"
+                  onClick={enterDemoMode}
+                  className="px-5 py-3 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-sm font-semibold rounded-lg transition-colors whitespace-nowrap"
+                >
+                  Dùng thử không cần đăng nhập
+                </button>
               </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mb-6">
+                Đăng nhập Google để đồng bộ đám mây & xuất MP3 · Hoặc dùng thử ngay chế độ Demo lưu cục bộ trên máy.
+              </p>
 
               {authError && (
                 <div className="text-sm text-rose-700 dark:text-rose-200 bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 rounded-lg px-4 py-3 max-w-xl space-y-2">
                   <p>{authError}</p>
-                  {authErrorCode === 'auth/unauthorized-domain' && (
+                  {(authErrorCode === 'auth/unauthorized-domain' || authErrorCode === 'auth/file-protocol') && (
                     <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
+                      {authErrorCode === 'auth/unauthorized-domain' && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await navigator.clipboard.writeText(window.location.hostname);
+                                setCopiedDomain(true);
+                                window.setTimeout(() => setCopiedDomain(false), 2000);
+                              } catch {
+                                // ignore
+                              }
+                            }}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-700 text-slate-800 dark:text-slate-100 font-medium hover:bg-rose-100/60 dark:hover:bg-slate-800 transition-colors"
+                          >
+                            {copiedDomain ? (
+                              <Check className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" />
+                            )}
+                            {copiedDomain ? 'Đã chép tên miền' : `Chép: ${window.location.hostname}`}
+                          </button>
+                          <a
+                            href={FIREBASE_AUTH_SETTINGS_URL}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-rose-700 hover:bg-rose-800 text-white font-semibold transition-colors"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                            Mở Firebase Authorized domains
+                          </a>
+                        </>
+                      )}
                       <button
                         type="button"
-                        onClick={async () => {
-                          try {
-                            await navigator.clipboard.writeText(window.location.hostname);
-                            setCopiedDomain(true);
-                            window.setTimeout(() => setCopiedDomain(false), 2000);
-                          } catch {
-                            // ignore
-                          }
-                        }}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-700 text-slate-800 dark:text-slate-100 font-medium hover:bg-rose-100/60 dark:hover:bg-slate-800 transition-colors"
+                        onClick={enterDemoMode}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-teal-700 hover:bg-teal-800 text-white font-semibold transition-colors"
                       >
-                        {copiedDomain ? (
-                          <Check className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                        ) : (
-                          <Copy className="w-3.5 h-3.5" />
-                        )}
-                        {copiedDomain ? 'Đã chép tên miền' : `Chép: ${window.location.hostname}`}
+                        Vào phòng thu Demo ngay
                       </button>
-                      <a
-                        href={FIREBASE_AUTH_SETTINGS_URL}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-rose-700 hover:bg-rose-800 text-white font-semibold transition-colors"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5" />
-                        Mở Firebase Authorized domains
-                      </a>
                     </div>
                   )}
                 </div>

@@ -27,11 +27,18 @@ import {
   type PlanDefinition,
 } from '../shared/catalog';
 import type { UserProfile, PaymentSettings } from '../types/app';
+import {
+  DEMO_PROFILE,
+  getDemoModeFlag,
+  isStaticFileProtocol,
+  setDemoModeFlag,
+} from '../lib/demoStore';
 
 interface AuthContextValue {
   user: User | null;
   profile: UserProfile | null;
   authReady: boolean;
+  isDemoMode: boolean;
   isAdmin: boolean;
   isUnlimited: boolean;
   plans: PlanDefinition[];
@@ -43,6 +50,8 @@ interface AuthContextValue {
   authErrorCode: string | null;
   signInWithGoogle: () => Promise<void>;
   reauthenticateWithGoogle: () => Promise<{ ok: boolean; cancelled?: boolean; error?: string }>;
+  enterDemoMode: () => void;
+  exitDemoMode: () => void;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
   refreshCatalog: () => Promise<void>;
@@ -54,6 +63,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [isDemoMode, setIsDemoMode] = useState<boolean>(() => getDemoModeFlag());
   const [authReady, setAuthReady] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [reauthenticating, setReauthenticating] = useState(false);
@@ -166,6 +176,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   useEffect(() => {
+    if (isStaticFileProtocol()) {
+      setIsDemoMode(true);
+      setProfile(DEMO_PROFILE);
+      setDemoModeFlag(true);
+      setAuthReady(true);
+      return;
+    }
+
+    if (isDemoMode) {
+      setProfile(DEMO_PROFILE);
+      setAuthReady(true);
+    }
+
     const safetyTimer = window.setTimeout(() => {
       setAuthReady(true);
     }, 4500);
@@ -173,6 +196,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       window.clearTimeout(safetyTimer);
       setUser(firebaseUser);
       if (firebaseUser) {
+        setIsDemoMode(false);
+        setDemoModeFlag(false);
         try {
           const loaded = await ensureUserProfile(firebaseUser);
           setProfile(loaded);
@@ -185,7 +210,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setAuthErrorCode('profile-load-failed');
         }
       } else {
-        setProfile(null);
+        setProfile(getDemoModeFlag() ? DEMO_PROFILE : null);
       }
       setAuthReady(true);
     });
@@ -193,7 +218,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       window.clearTimeout(safetyTimer);
       unsub();
     };
-  }, [ensureUserProfile, loadCatalog]);
+  }, [ensureUserProfile, loadCatalog, isDemoMode]);
 
   const mapAuthError = useCallback((err: unknown): { code: string; message: string | null } => {
     const code =
@@ -241,13 +266,36 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, []);
 
+  const enterDemoMode = useCallback(() => {
+    setDemoModeFlag(true);
+    setIsDemoMode(true);
+    setProfile(DEMO_PROFILE);
+    setAuthError(null);
+    setAuthErrorCode(null);
+  }, []);
+
+  const exitDemoMode = useCallback(() => {
+    setDemoModeFlag(false);
+    setIsDemoMode(false);
+    setProfile(null);
+  }, []);
+
   const signInWithGoogle = useCallback(async () => {
+    if (isStaticFileProtocol()) {
+      setAuthError(
+        'Đăng nhập Google không khả dụng khi mở trực tiếp file://. Hãy dùng Chế độ Demo hoặc đăng web lên GitHub Pages / máy chủ HTTPS.'
+      );
+      setAuthErrorCode('auth/file-protocol');
+      return;
+    }
     setSigningIn(true);
     setAuthError(null);
     setAuthErrorCode(null);
     try {
       const cred = await signInWithPopup(auth, googleProvider);
       await cred.user.getIdToken(true);
+      setDemoModeFlag(false);
+      setIsDemoMode(false);
     } catch (err) {
       const mapped = mapAuthError(err);
       if (mapped.message) {
@@ -301,7 +349,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const logout = useCallback(async () => {
-    await signOut(auth);
+    setDemoModeFlag(false);
+    setIsDemoMode(false);
+    if (auth.currentUser) {
+      await signOut(auth);
+    }
     setProfile(null);
     setAuthError(null);
     setAuthErrorCode(null);
@@ -315,7 +367,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const recordConversionUsage = useCallback(
     async (wordCount: number) => {
-      if (!auth.currentUser || !profile) return;
+      if (isDemoMode || !auth.currentUser || !profile) {
+        if (isDemoMode) {
+          setProfile((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  totalConversions: (prev.totalConversions || 0) + 1,
+                  totalWords: (prev.totalWords || 0) + wordCount,
+                  dailyCount: (prev.dailyCount || 0) + 1,
+                }
+              : DEMO_PROFILE
+          );
+        }
+        return;
+      }
       const today = getTodayKey();
       const nextDaily = profile.dailyDate === today ? profile.dailyCount + 1 : 1;
       const nextTotalConversions = (profile.totalConversions || 0) + 1;
@@ -344,14 +410,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         handleFirestoreError(err, OperationType.UPDATE, userPath);
       }
     },
-    [profile]
+    [profile, isDemoMode]
   );
 
   const isAdmin =
+    !isDemoMode &&
     Boolean(user?.emailVerified) &&
     (user?.email || '').toLowerCase() === ADMIN_EMAIL.toLowerCase();
 
   const isUnlimited =
+    isDemoMode ||
     isAdmin ||
     Boolean(profile?.unlimitedOverride) ||
     profile?.plan === 'pro' ||
@@ -380,6 +448,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         user,
         profile,
         authReady,
+        isDemoMode,
         isAdmin,
         isUnlimited,
         plans,
@@ -391,6 +460,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         authErrorCode,
         signInWithGoogle,
         reauthenticateWithGoogle,
+        enterDemoMode,
+        exitDemoMode,
         logout,
         refreshProfile,
         refreshCatalog: loadCatalog,

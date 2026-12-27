@@ -70,7 +70,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
   onGoToPlans,
   onNotify,
 }) => {
-  const { profile, isUnlimited, activePlanConfig } = useAuth();
+  const { profile, isDemoMode, isUnlimited, activePlanConfig } = useAuth();
   const { saveConversion, playTrack, provider, setProvider } = useData();
 
   const [title, setTitle] = useState(initialTitle);
@@ -143,7 +143,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     setPreviewingVoiceId(targetVoiceId);
     setErrorMsg(null);
 
-    if (provider === 'browser') {
+    if (provider === 'browser' || isDemoMode || window.location.protocol === 'file:') {
       playTrack({
         id: `preview_${targetVoiceId}_${Date.now()}`,
         title: `Nghe thử · ${v.name} (${v.regionLabel})`,
@@ -237,14 +237,38 @@ export const StudioView: React.FC<StudioViewProps> = ({
       return;
     }
 
-    // Browser Web Speech API direct live playback mode
-    if (provider === 'browser') {
+    // Browser Web Speech API direct live playback mode (also default in static Demo mode)
+    if (provider === 'browser' || isDemoMode || window.location.protocol === 'file:') {
       const finalTitle =
         title.trim() ||
         text.trim().split(/\s+/).slice(0, 8).join(' ').replace(/[.,;!?]+$/, '') ||
         'Bản đọc trực tiếp';
+      const cleanText = text.trim();
+      const trackId = isDemoMode ? generateDocId('demo_conv') : `browser_${Date.now()}`;
+      if (isDemoMode) {
+        try {
+          await saveConversion({
+            id: trackId,
+            title: finalTitle,
+            fullText: cleanText,
+            wordCount,
+            charCount,
+            chunkCount: chunks.length,
+            voiceId,
+            voiceLabel: selectedVoice.fullLabel,
+            language,
+            emotion: emotionId,
+            speed,
+            bitrate: 0,
+            durationSec: Math.max(4, estimatedSeconds),
+            mp3Blob: new Blob([], { type: 'audio/mpeg' }),
+          });
+        } catch {
+          // continue playing even if localStorage quota is full
+        }
+      }
       playTrack({
-        id: `browser_${Date.now()}`,
+        id: trackId,
         title: finalTitle,
         voiceId,
         voiceLabel: selectedVoice.fullLabel,
@@ -256,10 +280,15 @@ export const StudioView: React.FC<StudioViewProps> = ({
         audioUrl: '',
         fileName: makeSafeFileName(finalTitle, 'mp3'),
         speed,
-        sourceText: text.trim(),
+        sourceText: cleanText,
         providerUsed: 'browser',
       });
-      onNotify('Đang phát bằng giọng đọc trình duyệt. Chọn Edge Neural hoặc Gemini để tải tệp MP3.', 'success');
+      onNotify(
+        isDemoMode
+          ? 'Đang phát bằng giọng đọc trình duyệt và đã lưu vào lịch sử cục bộ (Chế độ Demo).'
+          : 'Đang phát bằng giọng đọc trình duyệt. Chọn Edge Neural hoặc Gemini để tải tệp MP3.',
+        'success'
+      );
       return;
     }
 

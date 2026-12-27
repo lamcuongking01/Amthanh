@@ -44,7 +44,7 @@ const STATUS_LABELS: Record<OrderRecord['status'], string> = {
 };
 
 export const PlansView: React.FC<PlansViewProps> = ({ onNotify }) => {
-  const { user, profile, isAdmin, plans, paymentSettings, activePlanConfig } = useAuth();
+  const { user, profile, isDemoMode, isAdmin, plans, paymentSettings, activePlanConfig } = useAuth();
   const [selectedPlan, setSelectedPlan] = useState<PlanDefinition | null>(null);
   const [topupOpen, setTopupOpen] = useState(false);
 
@@ -67,7 +67,11 @@ export const PlansView: React.FC<PlansViewProps> = ({ onNotify }) => {
   const zaloHref = `https://zalo.me/${zaloPhone}`;
 
   const loadOrders = useCallback(async () => {
-    if (!user) return;
+    if (!user || isDemoMode) {
+      setOrders([]);
+      setHasMoreOrders(false);
+      return;
+    }
     try {
       const snap = await getDocs(
         query(
@@ -96,7 +100,7 @@ export const PlansView: React.FC<PlansViewProps> = ({ onNotify }) => {
         handleFirestoreError(err, OperationType.LIST, 'orders');
       }
     }
-  }, [user]);
+  }, [user, isDemoMode]);
 
   const loadMoreOrders = useCallback(async () => {
     if (!user || !orderCursorRef.current || loadingMoreOrders) return;
@@ -140,6 +144,10 @@ export const PlansView: React.FC<PlansViewProps> = ({ onNotify }) => {
 
   const openCheckout = (plan: PlanDefinition) => {
     if (plan.id === 'free') return;
+    if (isDemoMode || !user) {
+      onNotify('Vui lòng đăng nhập bằng tài khoản Google để tạo đơn nâng cấp gói.', 'error');
+      return;
+    }
     resetForm();
     setPaymentMethod('bank');
     setTopupOpen(false);
@@ -147,6 +155,10 @@ export const PlansView: React.FC<PlansViewProps> = ({ onNotify }) => {
   };
 
   const openTopup = (method: 'bank' | 'card') => {
+    if (isDemoMode || !user) {
+      onNotify('Vui lòng đăng nhập bằng tài khoản Google để nạp tiền qua ngân hàng hoặc thẻ cào.', 'error');
+      return;
+    }
     resetForm();
     setPaymentMethod(method);
     setSelectedPlan(null);

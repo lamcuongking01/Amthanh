@@ -29,9 +29,20 @@ export class TtsRequestError extends Error {
 }
 
 export async function requestTtsSegment(params: TtsGenerateParams): Promise<TtsGenerateResponse> {
+  if (typeof window !== 'undefined' && window.location.protocol === 'file:') {
+    throw new TtsRequestError(
+      'Đang mở trực tiếp file tĩnh (file://) không có máy chủ /api. Đang dùng giọng đọc trình duyệt.',
+      true,
+      true
+    );
+  }
   const user = auth.currentUser;
   if (!user) {
-    throw new TtsRequestError('Bạn cần đăng nhập bằng Google để tạo giọng đọc.');
+    throw new TtsRequestError(
+      'Chế độ dùng thử đang hoạt động cục bộ. Đang chuyển sang giọng đọc trình duyệt.',
+      true,
+      true
+    );
   }
   const doFetch = async (forceRefresh: boolean): Promise<Response> => {
     const token = await user.getIdToken(forceRefresh);

@@ -55,6 +55,15 @@ import {
   type TtsProvider,
 } from '../shared/catalog';
 import { useAuth } from './AuthContext';
+import {
+  DEMO_UID,
+  loadDemoConversions,
+  loadDemoPlaylists,
+  loadDemoTracksMap,
+  saveDemoConversions,
+  saveDemoPlaylists,
+  saveDemoTracksMap,
+} from '../lib/demoStore';
 import type {
   ConversionRecord,
   CoverKey,
@@ -142,7 +151,7 @@ const CONVERSIONS_PAGE_SIZE = 20;
 const PLAYLISTS_PAGE_SIZE = 20;
 
 export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user, recordConversionUsage } = useAuth();
+  const { user, isDemoMode, recordConversionUsage } = useAuth();
   const [conversions, setConversions] = useState<ConversionRecord[]>([]);
   const [playlists, setPlaylists] = useState<PlaylistRecord[]>([]);
   const [loadingData, setLoadingData] = useState(false);
@@ -263,6 +272,19 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const refreshLibrary = useCallback(async () => {
+    if (isDemoMode) {
+      const convList = loadDemoConversions();
+      const plList = loadDemoPlaylists();
+      setConversions(convList);
+      setPlaylists(plList);
+      setHasMoreConversions(false);
+      setHasMorePlaylists(false);
+      convCursorRef.current = null;
+      plCursorRef.current = null;
+      checkLocalBlobs(convList);
+      setLoadingData(false);
+      return;
+    }
     if (!user) {
       setConversions([]);
       setPlaylists([]);
@@ -335,10 +357,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       setLoadingData(false);
     }
-  }, [user, checkLocalBlobs]);
+  }, [user, isDemoMode, checkLocalBlobs]);
 
   const loadMoreConversions = useCallback(async () => {
-    if (!user || !convCursorRef.current || loadingMoreConversions) return;
+    if (isDemoMode || !user || !convCursorRef.current || loadingMoreConversions) return;
     setLoadingMoreConversions(true);
     try {
       const snap = await getDocs(
@@ -367,10 +389,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       setLoadingMoreConversions(false);
     }
-  }, [user, loadingMoreConversions, checkLocalBlobs]);
+  }, [user, isDemoMode, loadingMoreConversions, checkLocalBlobs]);
 
   const loadMorePlaylists = useCallback(async () => {
-    if (!user || !plCursorRef.current || loadingMorePlaylists) return;
+    if (isDemoMode || !user || !plCursorRef.current || loadingMorePlaylists) return;
     setLoadingMorePlaylists(true);
     try {
       const snap = await getDocs(
@@ -398,7 +420,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       setLoadingMorePlaylists(false);
     }
-  }, [user, loadingMorePlaylists]);
+  }, [user, isDemoMode, loadingMorePlaylists]);
 
   useEffect(() => {
     refreshLibrary();
@@ -406,6 +428,43 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const saveConversion = useCallback(
     async (input: SaveConversionInput): Promise<ConversionRecord & { accessCode: string }> => {
+      if (isDemoMode) {
+        const accessCode = generateAccessCode();
+        const plainPreview = input.fullText.trim().slice(0, 900);
+        const newRecord: ConversionRecord = {
+          id: input.id,
+          ownerId: DEMO_UID,
+          ownerEmail: 'demo@thanh-am.local',
+          title: input.title.trim().slice(0, 200) || 'Bản đọc chưa đặt tên',
+          scriptPreview: plainPreview,
+          fullTextLength: input.fullText.length,
+          wordCount: input.wordCount,
+          charCount: input.charCount,
+          chunkCount: input.chunkCount,
+          voiceId: input.voiceId,
+          voiceLabel: input.voiceLabel.slice(0, 120),
+          language: input.language,
+          emotion: input.emotion,
+          speed: input.speed,
+          bitrate: input.bitrate,
+          durationSec: input.durationSec,
+          fileSizeBytes: input.mp3Blob.size,
+          isEncrypted: false,
+          createdAt: null,
+        };
+        if (input.mp3Blob.size > 0) {
+          await saveAudioLocally(input.id, input.mp3Blob, plainPreview);
+          setLocalAudioIds((prev) => new Set(prev).add(input.id));
+        }
+        saveLocalAccessCode(input.id, accessCode);
+        setConversions((prev) => {
+          const next = [newRecord, ...prev];
+          saveDemoConversions(next);
+          return next;
+        });
+        await recordConversionUsage(input.wordCount);
+        return { ...newRecord, accessCode };
+      }
       if (!user) throw new Error('Chưa đăng nhập.');
       const path = `conversions/${input.id}`;
       const accessCode = generateAccessCode();
@@ -491,10 +550,25 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setConversions((prev) => [newRecord, ...prev]);
       return { ...newRecord, accessCode };
     },
-    [user, recordConversionUsage]
+    [user, isDemoMode, recordConversionUsage]
   );
 
   const deleteConversion = useCallback(async (id: string) => {
+    if (isDemoMode) {
+      await deleteLocalAudio(id);
+      deleteLocalAccessCode(id);
+      setConversions((prev) => {
+        const next = prev.filter((c) => c.id !== id);
+        saveDemoConversions(next);
+        return next;
+      });
+      setLocalAudioIds((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+      return;
+    }
     const path = `conversions/${id}`;
     try {
       const chunkSnap = await getDocs(
@@ -515,18 +589,26 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       next.delete(id);
       return next;
     });
-  }, [user?.uid]);
+  }, [user?.uid, isDemoMode]);
 
   const renameConversion = useCallback(async (id: string, title: string) => {
     const safeTitle = title.trim().slice(0, 200);
     if (!safeTitle) return;
+    if (isDemoMode) {
+      setConversions((prev) => {
+        const next = prev.map((c) => (c.id === id ? { ...c, title: safeTitle } : c));
+        saveDemoConversions(next);
+        return next;
+      });
+      return;
+    }
     try {
       await updateDoc(doc(db, 'conversions', id), { title: safeTitle });
       setConversions((prev) => prev.map((c) => (c.id === id ? { ...c, title: safeTitle } : c)));
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `conversions/${id}`);
     }
-  }, []);
+  }, [isDemoMode]);
 
   const decryptConversionPreview = useCallback(
     async (conv: ConversionRecord, accessCode: string): Promise<string> => {
@@ -541,6 +623,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const loadConversionScript = useCallback(
     async (conversionId: string, accessCode?: string): Promise<string> => {
       const conv = conversions.find((c) => c.id === conversionId);
+      if (isDemoMode) {
+        const local = await getLocalScript(conversionId);
+        if (local && !isEncryptedPayload(local)) return local;
+        return conv?.scriptPreview || '';
+      }
       const effectiveCode = accessCode || getLocalAccessCode(conversionId) || '';
 
       try {
@@ -586,11 +673,30 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (local && !isEncryptedPayload(local)) return local;
       return conv?.scriptPreview || '';
     },
-    [conversions, user]
+    [conversions, user, isDemoMode]
   );
 
   const createPlaylist = useCallback(
     async (name: string, description: string, coverKey: CoverKey): Promise<PlaylistRecord> => {
+      if (isDemoMode) {
+        const id = generateDocId('demo_pl');
+        const record: PlaylistRecord = {
+          id,
+          ownerId: DEMO_UID,
+          name: name.trim().slice(0, 120) || 'Danh sách phát mới',
+          description: description.trim().slice(0, 500),
+          coverKey,
+          trackCount: 0,
+          createdAt: null,
+          updatedAt: null,
+        };
+        setPlaylists((prev) => {
+          const next = [record, ...prev];
+          saveDemoPlaylists(next);
+          return next;
+        });
+        return record;
+      }
       if (!user) throw new Error('Chưa đăng nhập.');
       const id = generateDocId('pl');
       const payload = {
@@ -612,7 +718,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setPlaylists((prev) => [record, ...prev]);
       return record;
     },
-    [user]
+    [user, isDemoMode]
   );
 
   const updatePlaylistMeta = useCallback(
@@ -620,6 +726,16 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const safeName = name.trim().slice(0, 120);
       const safeDesc = description.trim().slice(0, 500);
       if (!safeName) return;
+      if (isDemoMode) {
+        setPlaylists((prev) => {
+          const next = prev.map((p) =>
+            p.id === id ? { ...p, name: safeName, description: safeDesc, coverKey } : p
+          );
+          saveDemoPlaylists(next);
+          return next;
+        });
+        return;
+      }
       try {
         await updateDoc(doc(db, 'playlists', id), {
           name: safeName,
@@ -636,10 +752,21 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         handleFirestoreError(err, OperationType.UPDATE, `playlists/${id}`);
       }
     },
-    []
+    [isDemoMode]
   );
 
   const deletePlaylist = useCallback(async (id: string) => {
+    if (isDemoMode) {
+      const map = loadDemoTracksMap();
+      delete map[id];
+      saveDemoTracksMap(map);
+      setPlaylists((prev) => {
+        const next = prev.filter((p) => p.id !== id);
+        saveDemoPlaylists(next);
+        return next;
+      });
+      return;
+    }
     try {
       const trackSnap = await getDocs(
         query(collection(db, 'playlists', id, 'tracks'), where('ownerId', '==', user?.uid || ''), limit(450))
@@ -652,10 +779,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `playlists/${id}`);
     }
-  }, [user?.uid]);
+  }, [user?.uid, isDemoMode]);
 
   const fetchPlaylistTracks = useCallback(
     async (playlistId: string): Promise<PlaylistTrackRecord[]> => {
+      if (isDemoMode) {
+        const map = loadDemoTracksMap();
+        return (map[playlistId] || []).slice().sort((a, b) => a.order - b.order);
+      }
       if (!user) return [];
       try {
         const snap = await getDocs(
@@ -684,11 +815,41 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
     },
-    [user]
+    [user, isDemoMode]
   );
 
   const addConversionToPlaylist = useCallback(
     async (playlistId: string, conv: ConversionRecord) => {
+      if (isDemoMode) {
+        const trackId = generateDocId('demo_tr');
+        const map = loadDemoTracksMap();
+        const existing = map[playlistId] || [];
+        const nextOrder = existing.length + 1;
+        map[playlistId] = [
+          ...existing,
+          {
+            id: trackId,
+            ownerId: DEMO_UID,
+            conversionId: conv.id,
+            title: conv.title.slice(0, 200),
+            voiceLabel: conv.voiceLabel.slice(0, 120),
+            emotion: conv.emotion.slice(0, 40),
+            durationSec: conv.durationSec,
+            wordCount: conv.wordCount,
+            order: nextOrder,
+            addedAt: null,
+          },
+        ];
+        saveDemoTracksMap(map);
+        setPlaylists((prev) => {
+          const next = prev.map((p) =>
+            p.id === playlistId ? { ...p, trackCount: map[playlistId].length } : p
+          );
+          saveDemoPlaylists(next);
+          return next;
+        });
+        return;
+      }
       if (!user) return;
       const trackId = generateDocId('tr');
       const targetPl = playlists.find((p) => p.id === playlistId);
@@ -718,10 +879,24 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         handleFirestoreError(err, OperationType.CREATE, `playlists/${playlistId}/tracks/${trackId}`);
       }
     },
-    [user, playlists]
+    [user, isDemoMode, playlists]
   );
 
   const removeTrackFromPlaylist = useCallback(async (playlistId: string, trackId: string) => {
+    if (isDemoMode) {
+      const map = loadDemoTracksMap();
+      const filtered = (map[playlistId] || []).filter((t) => t.id !== trackId);
+      map[playlistId] = filtered;
+      saveDemoTracksMap(map);
+      setPlaylists((prev) => {
+        const next = prev.map((p) =>
+          p.id === playlistId ? { ...p, trackCount: filtered.length } : p
+        );
+        saveDemoPlaylists(next);
+        return next;
+      });
+      return;
+    }
     try {
       const batch = writeBatch(db);
       batch.delete(doc(db, 'playlists', playlistId, 'tracks', trackId));
@@ -738,7 +913,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `playlists/${playlistId}/tracks/${trackId}`);
     }
-  }, []);
+  }, [isDemoMode]);
 
   // Core track launcher supporting both MP3/WAV <audio> and Web Speech API fallback
   const playTrack = useCallback(
@@ -819,10 +994,31 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const playConversion = useCallback(
     async (conv: ConversionRecord): Promise<boolean> => {
       const blob = await getLocalAudioBlob(conv.id);
-      if (!blob) return false;
       const rawScript = (await getLocalScript(conv.id)) || conv.scriptPreview;
       const safeSourceText = rawScript && !isEncryptedPayload(rawScript) ? rawScript : '';
       const emotionLabel = getEmotionById(conv.emotion).label;
+      if (!blob) {
+        if (isDemoMode && safeSourceText) {
+          playTrack({
+            id: conv.id,
+            title: conv.title,
+            voiceId: conv.voiceId,
+            voiceLabel: conv.voiceLabel,
+            emotionId: conv.emotion,
+            emotionLabel,
+            language: conv.language,
+            durationSec: Math.max(4, conv.durationSec || 12),
+            bitrate: 0,
+            audioUrl: '',
+            fileName: makeSafeFileName(conv.title, 'mp3'),
+            speed: conv.speed,
+            sourceText: safeSourceText,
+            providerUsed: 'browser',
+          });
+          return true;
+        }
+        return false;
+      }
       const track: PlayerTrack = {
         id: conv.id,
         title: conv.title,
@@ -873,7 +1069,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       playTrack(track, builtQueue.length > 0 ? builtQueue : [track], foundIdx);
       return true;
     },
-    [conversions, localAudioIds, playTrack]
+    [conversions, localAudioIds, playTrack, isDemoMode]
   );
 
   const downloadConversion = useCallback(async (conv: ConversionRecord): Promise<boolean> => {

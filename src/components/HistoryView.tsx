@@ -13,6 +13,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
 import { useData } from '../contexts/DataContext';
 import {
   getLocalAccessCode,
@@ -40,6 +41,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
   onGoToStudio,
   onNotify,
 }) => {
+  const { isDemoMode } = useAuth();
   const {
     conversions,
     loadingData,
@@ -333,11 +335,19 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                     <span>{formatFileSize(conv.fileSizeBytes)} ({conv.bitrate} kbps)</span>
                     <span aria-hidden="true">·</span>
                     <span>{dateText}</span>
-                    {!hasLocal && (
+                    {!hasLocal && !isDemoMode && (
                       <>
                         <span aria-hidden="true">·</span>
                         <span className="text-amber-700 dark:text-amber-400 font-medium">
                           Cần tạo lại trên thiết bị này
+                        </span>
+                      </>
+                    )}
+                    {!hasLocal && isDemoMode && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="text-teal-700 dark:text-teal-400 font-medium">
+                          Đọc trực tiếp bằng trình duyệt
                         </span>
                       </>
                     )}
@@ -368,7 +378,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                   <button
                     type="button"
                     onClick={() => handlePlay(conv)}
-                    disabled={!hasLocal}
+                    disabled={!hasLocal && !(isDemoMode && !encrypted)}
                     className="px-3 py-1.5 text-xs font-semibold text-white dark:text-slate-950 bg-teal-700 hover:bg-teal-800 dark:bg-teal-500 dark:hover:bg-teal-400 disabled:bg-slate-300 dark:disabled:bg-slate-700 rounded-md inline-flex items-center gap-1.5 whitespace-nowrap"
                   >
                     <Play className="w-3.5 h-3.5" />

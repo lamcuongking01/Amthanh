@@ -1,8 +1,8 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
+import {syncRootStaticFiles} from './scripts/syncStatic.mjs';
 
 export default defineConfig(() => {
   return {
@@ -11,7 +11,7 @@ export default defineConfig(() => {
       react(),
       tailwindcss(),
       // Copies src/assets into dist/ and publishes GitHub Pages-ready
-      // index.html, script.js, and style.css into both dist/ and project root.
+      // index.html, script.js (IIFE), style.css, and assets/ into both dist/ and project root.
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',
@@ -20,39 +20,7 @@ export default defineConfig(() => {
             return;
           }
           const rootDir = path.resolve(__dirname);
-          const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
-          const distAssets = path.resolve(distDir, 'src/assets');
-          if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
-            fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
-          }
-
-          const distAppHtml = path.resolve(distDir, 'app.html');
-          const distIndexHtml = path.resolve(distDir, 'index.html');
-          if (fs.existsSync(distAppHtml)) {
-            fs.renameSync(distAppHtml, distIndexHtml);
-          }
-          if (fs.existsSync(distIndexHtml)) {
-            let builtHtml = fs.readFileSync(distIndexHtml, 'utf-8');
-            builtHtml = builtHtml
-              .replace(/ crossorigin(?= src="\.\/script\.js")/g, '')
-              .replace(/ crossorigin(?= href="\.\/style\.css")/g, '');
-            fs.writeFileSync(distIndexHtml, builtHtml, 'utf-8');
-          }
-
-          for (const fileName of ['index.html', 'script.js', 'style.css']) {
-            const srcFile = path.resolve(distDir, fileName);
-            const destFile = path.resolve(rootDir, fileName);
-            if (fs.existsSync(srcFile)) {
-              fs.copyFileSync(srcFile, destFile);
-            }
-          }
-
-          const distBundledAssets = path.resolve(distDir, 'assets');
-          const rootBundledAssets = path.resolve(rootDir, 'assets');
-          if (fs.existsSync(distBundledAssets)) {
-            fs.cpSync(distBundledAssets, rootBundledAssets, {recursive: true, force: true});
-          }
+          syncRootStaticFiles(rootDir);
         },
       },
     ],
@@ -61,6 +29,8 @@ export default defineConfig(() => {
       rollupOptions: {
         input: path.resolve(__dirname, 'app.html'),
         output: {
+          format: 'iife',
+          name: 'ThanhAmApp',
           inlineDynamicImports: true,
           entryFileNames: 'script.js',
           chunkFileNames: 'script.js',

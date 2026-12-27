@@ -70,6 +70,9 @@ export function generateDocId(prefix: string): string {
 }
 
 export async function testConnection(): Promise<void> {
+  if (typeof window !== 'undefined' && window.location.protocol === 'file:') {
+    return;
+  }
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
